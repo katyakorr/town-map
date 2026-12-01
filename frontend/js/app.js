@@ -14,13 +14,12 @@ let routeRequest = 0;
 let sidebarRequest = 0;
 let mapQuery = '';
 const mapQueries = { routes: '', places: '' };
-let mapView = 'map';
+const narrowMap = matchMedia('(max-width: 760px)');
+let mapPopupPlaceId = null;
 let mapPlaces = [];
 let hotelOrigin = null;
 let hotelLayer = null;
 let focusedPlace = null;
-let homePreview = null;
-let homePreviewObserver = null;
 let pageVersion = 0;
 
 // ---------- вспомогательные функции ----------
@@ -84,121 +83,133 @@ function routeImage(route) {
     return route.image_url || '';
 }
 
-function excerpt(html, length = 120) {
-    const text = String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    return esc(text.length > length ? text.slice(0, length).trimEnd() + '…' : text);
-}
-
-function metaIcon(name) {
-    const paths = {
-        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
-        pin: '<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
-        star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" fill="currentColor"/>'
-    };
-    return `<svg class="meta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">${paths[name]}</svg>`;
-}
-
-function routeCard(r) {
+function routeCard(route) {
     return `<article class="route-card">
-        <a class="route-cover" href="#route/${r.id}" aria-label="${esc(r.name)}">${media(r.name, 215, routeImage(r))}</a>
+        <a class="route-cover" href="#route/${route.id}" tabindex="-1" aria-hidden="true">${media('', 170, routeImage(route))}</a>
         <div class="route-card-body">
-            <div class="tags">${esc(r.category || r.season || 'Маршрут')}</div>
-            <h3><a href="#route/${r.id}">${esc(r.name)}</a></h3>
-            <p>${excerpt(r.description)}</p>
+            ${route.category ? `<p class="route-category">${esc(route.category)}</p>` : ''}
+            <h2><a href="#route/${route.id}">${esc(route.name)}</a></h2>
+            <p class="route-excerpt">${routeDescription(route)}</p>
             <div class="meta">
-                ${r.total_minutes ? `<span>${metaIcon('clock')} ${fmtDuration(r.total_minutes)}</span>` : ''}
-                ${r.length_km ? `<span>${metaIcon('pin')} ${fmtKm(r.length_km)}</span>` : ''}
-                ${r.points_count ? `<span>${metaIcon('star')} ${r.points_count} ост.</span>` : ''}
+                ${route.length_km != null ? `<span>${icon('ruler')} ${fmtKm(route.length_km)}</span>` : ''}
+                ${route.points_count ? `<span>${icon('map-pin')} ${stopCount(route.points_count)}</span>` : ''}
+                ${route.total_minutes ? `<span>${icon('clock')} ${fmtDuration(route.total_minutes)} на осмотр</span>` : ''}
             </div>
-            <a class="button route-details" href="#route/${r.id}">Подробнее о маршруте</a>
         </div>
     </article>`;
-}
-
-function mapCta() {
-    return `<section class="cta"><div><h3>Хотите выбрать свой путь?</h3><p>Посмотрите все маршруты на карте города.</p></div><a class="button dark" href="#map">Открыть карту</a></section>`;
 }
 
 function uniq(list) {
     return [...new Set(list.filter(Boolean))];
 }
 
-// ---------- 1. ГЛАВНАЯ ----------
-function renderHome() {
-    return `<section class="hero"><div class="wrap hero-content">
-        <h1>Готовы услышать,<br>что расскажет<br>Коломна?</h1>
-        <p>Мы прокладываем маршрут —<br>вы делаете открытия</p>
-        <a class="button dark" href="#catalog">Выбрать маршрут</a>
-    </div></section>
-    <div class="wrap home-content">
-        <section class="hotel-welcome" id="hotel-welcome" hidden></section>
-        <section class="home-routes" aria-label="Готовые прогулки"><div class="route-grid" id="home-routes"><p class="empty" role="status">Загрузка маршрутов…</p></div></section>
-        <section class="section about" id="about"><div>
-            <div class="eyebrow">О городе</div><h2>Коломна.<br>В своём темпе.</h2>
-            <p>Старинный город на берегу Оки, где история встречается с уютом, а каждая улица хранит особенную атмосферу.</p>
-        </div>${media('Вход на музейную фабрику коломенской пастилы', 350, 'media/about-1.jpg')}</section>
-        <div class="city-panorama">${media('Старо-Голутвин монастырь в Коломне', 520, 'media/photos/mesto6_1.jpeg')}</div>
-        <div id="home-map-preview" aria-label="Обзор карты Коломны"></div>
-        ${mapCta()}
-    </div>`;
-}
-
-// ---------- 2. КАТАЛОГ ----------
+// ---------- КАТАЛОГ ----------
 function renderCatalog() {
     return `<div class="wrap catalog">
-        <div class="catalog-head"><div><h1>Маршруты по городу</h1><p class="intro-copy">Выберите прогулку по интересам, времени и сезону.</p></div>
-            <a class="button dark" href="#map">Посмотреть на карте</a></div>
-        <div class="filter-bar"><button class="filter-toggle" id="catalog-filter-toggle" aria-expanded="true" aria-controls="catalog-filters">Фильтры</button><span class="filter-found" id="catalog-found" role="status">Найдено: …</span></div>
-        <div class="filter-panel open" id="catalog-filters"></div>
-        <div class="route-grid" id="catalog-routes"><p class="empty" role="status">Загрузка…</p></div>
+        <header class="catalog-head"><h1>Маршруты по городу</h1>
+            <a class="text-link" href="#map" onclick="selectMapTab('routes')">${icon('map')} Маршруты на карте</a></header>
+        <div class="catalog-layout">
+            <aside class="catalog-rail" aria-label="Фильтры маршрутов">
+                <button type="button" class="filter-toggle" id="catalog-filter-toggle" aria-expanded="true" aria-controls="catalog-filters">${icon('filter-list')} Фильтры ${icon('nav-arrow-down', 'toggle-arrow')}</button>
+                <div class="filter-panel open" id="catalog-filters"></div>
+            </aside>
+            <div class="catalog-results">
+                <p class="filter-found" id="catalog-found" role="status"></p>
+                <div class="route-grid" id="catalog-routes"><p class="empty" role="status">Загружаем маршруты…</p></div>
+            </div>
+        </div>
     </div>`;
 }
 
 // ---------- 3. КАРТА ----------
 function renderMap() {
-    mapView = 'map';
-    return `<div class="map-workspace" data-view="map"><div class="map-intro"><h1>Карта Коломны</h1><div class="map-view-switch" aria-label="Вид карты"><button type="button" data-map-view="map" aria-pressed="true" onclick="setMapView('map')">Карта</button><button type="button" data-map-view="list" aria-pressed="false" onclick="setMapView('list')">Список</button></div><div class="map-tools"><button type="button" class="text-link" onclick="resetMap()">Все места</button><button class="button hotel-route-button" id="hotel-route-button" type="button" hidden>Маршрут от отеля</button><button class="map-expand" type="button" aria-pressed="false" onclick="toggleMapExpanded(this)">Скрыть список</button></div></div>
-    <section class="map-page" aria-label="Интерактивная карта Коломны">
-        <aside class="map-sidebar" aria-label="Выбор маршрутов и мест"><div class="side-top">
-            <div class="side-tabs" role="group" aria-label="Что показать"><button class="${currentMapTab === 'routes' ? 'active' : ''}" aria-pressed="${currentMapTab === 'routes'}" onclick="switchMapTab('routes')">Маршруты</button><button class="${currentMapTab === 'places' ? 'active' : ''}" aria-pressed="${currentMapTab === 'places'}" onclick="switchMapTab('places')">Места и 3D</button></div>
-            <label class="map-search"><span class="sr-only">Поиск маршрута или места</span><input id="map-search" type="search" placeholder="Название места или прогулки" autocomplete="off" value="${esc(mapQuery)}"></label>
-            <div class="side-title"><h2 id="map-title">${currentMapTab === 'routes' ? 'Готовые прогулки' : 'Достопримечательности'}</h2><button class="filter-toggle" id="map-filter-toggle" aria-expanded="${Boolean(currentMapTab === 'places' ? mapPlaceType : mapSeason)}" aria-controls="map-filters">Фильтры</button></div><div class="side-filters ${(currentMapTab === 'places' ? mapPlaceType : mapSeason) ? 'open' : ''}" id="map-filters"></div><div class="side-found" id="map-found" role="status"></div></div>
-            <div class="side-list" id="map-sidebar-list"><p class="empty">Загрузка…</p></div>
-        </aside>
-        <div class="map-main"><div class="map-canvas"><div class="map-crumb" id="map-crumb">Коломна / все места</div><div id="map" aria-label="Места и маршруты на карте"></div><div class="map-messages"><p id="map-tile-error" role="status" hidden></p><div id="map-data-error" hidden></div></div><div class="map-route-note" id="map-route-note" role="status" hidden></div></div></div>
-    </section></div>`;
+    const view = narrowMap.matches ? 'map' : 'split';
+    return `<div class="map-workspace" data-view="${view}">
+        <header class="map-intro"><h1>Карта Коломны</h1>
+            <div class="map-view-switch" role="group" aria-label="Вид карты">
+                <button type="button" class="view-split" data-map-view="split" aria-pressed="${view === 'split'}" onclick="setMapView('split')">${icon('list')} Карта и список</button>
+                <button type="button" data-map-view="map" aria-pressed="${view === 'map'}" onclick="setMapView('map')">${icon('map')} <span class="view-map-wide">Только карта</span><span class="view-map-narrow">Карта</span></button>
+                <button type="button" class="view-list" data-map-view="list" aria-pressed="false" onclick="setMapView('list')">${icon('list')} Список</button>
+            </div>
+        </header>
+        <section class="map-page" aria-label="Интерактивная карта Коломны">
+            <aside class="map-sidebar" aria-label="Маршруты и места">
+                <div class="side-top">
+                    <div class="side-tabs" role="group" aria-label="Раздел путеводителя">
+                        <button type="button" data-map-tab="routes" aria-pressed="${currentMapTab === 'routes'}" onclick="switchMapTab('routes')">Маршруты</button>
+                        <button type="button" data-map-tab="places" aria-pressed="${currentMapTab === 'places'}" onclick="switchMapTab('places')">Места</button>
+                    </div>
+                    <div id="map-browse">
+                        <div class="side-controls">
+                            <label class="map-search">${icon('search')}<span class="sr-only">Поиск по названию</span><input id="map-search" type="search" placeholder="Поиск по названию" autocomplete="off" value="${esc(mapQuery)}"></label>
+                            <button type="button" class="icon-button" id="map-filter-toggle" aria-label="Фильтры" title="Фильтры" aria-expanded="false" aria-controls="map-filters">${icon('filter-list')}</button>
+                        </div>
+                        <div class="side-filters" id="map-filters" hidden></div>
+                        <div class="side-status"><div id="map-found" role="status"></div><button type="button" class="text-link" id="map-filter-reset" onclick="resetMap()" hidden>Сбросить</button></div>
+                    </div>
+                </div>
+                <div class="side-list" id="map-sidebar-list"><p class="empty" role="status">Загрузка…</p></div>
+            </aside>
+            <div class="map-main"><div class="map-canvas">
+                <div id="map" aria-label="Места и маршруты на карте"></div>
+                <div class="map-context" id="map-context" hidden>
+                    <div class="map-context-head"><div><strong id="map-crumb"></strong><p id="map-context-meta"></p></div>
+                        <button class="icon-button" type="button" aria-label="Сбросить выбор маршрута" title="Сбросить выбор маршрута" onclick="backToMapResults()">${icon('xmark')}</button></div>
+                    <button class="text-link hotel-route-button" id="hotel-route-button" type="button" hidden>${icon('map-pin')} От гостиницы</button>
+                </div>
+                <div class="map-messages"><p id="map-tile-error" role="status" hidden></p><div id="map-data-error" hidden></div></div>
+                <div class="map-route-note" id="map-route-note" role="status" hidden></div>
+            </div></div>
+        </section></div>`;
 }
 
 function setMapView(view) {
-    mapView = view;
     const workspace = document.querySelector('.map-workspace');
-    if (!workspace) return;
+    if (!workspace || workspace.dataset.view === view) return;
     workspace.dataset.view = view;
     workspace.querySelectorAll('[data-map-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mapView === view)));
-    if (view === 'map') requestAnimationFrame(() => mapInstance?.invalidateSize());
+    if (view !== 'list') mapInstance?.invalidateSize({ pan: false });
 }
 
-function toggleMapExpanded(button) {
-    const expanded = document.querySelector('.map-workspace').classList.toggle('map-expanded');
-    button.setAttribute('aria-pressed', String(expanded));
-    button.textContent = expanded ? 'Показать список' : 'Скрыть список';
-    requestAnimationFrame(() => {
-        if (!mapInstance) return;
-        mapInstance.invalidateSize();
-        if (!routeLayer) return;
-        const bounds = L.latLngBounds([]);
-        routeLayer.eachLayer(layer => { if (layer.getBounds) bounds.extend(layer.getBounds()); });
-        if (bounds.isValid()) mapInstance.fitBounds(bounds, { padding: [45, 45], maxZoom: 16, animate: false });
-    });
-}
+narrowMap.addEventListener('change', () => {
+    const view = document.querySelector('.map-workspace')?.dataset.view;
+    if (view && view !== 'map') setMapView(narrowMap.matches ? 'map' : 'split');
+});
 
 async function resetMap() {
-    mapQuery = ''; mapQueries.routes = ''; mapQueries.places = ''; mapSeason = ''; mapPlaceType = '';
-    const input = document.getElementById('map-search');
-    if (input) input.value = '';
+    mapQuery = ''; mapQueries[currentMapTab] = '';
+    if (currentMapTab === 'places') mapPlaceType = ''; else mapSeason = '';
+    document.getElementById('map-search').value = '';
     clearActiveRoute();
-    drawAllPlacesOnMap();
     await loadMapSidebar();
+    if (mapInstance) fitMapOverview();
+}
+
+function fitMapOverview() {
+    const map = mapInstance;
+    if (!map || !map.getContainer().offsetWidth) return;
+    map.closePopup();
+    const bounds = L.latLngBounds([]);
+    if (routeLayer) {
+        routeLayer.eachLayer(layer => {
+            if (layer.getBounds) bounds.extend(layer.getBounds());
+        });
+    } else if (placesLayer?.getLayers().length) {
+        bounds.extend(placesLayer.getBounds());
+    }
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [45, 45], maxZoom: routeLayer ? 16 : 15, animate: false });
+    else map.setView([55.104, 38.765], 15, { animate: false });
+}
+
+async function backToMapResults() {
+    const list = document.getElementById('map-sidebar-list');
+    const before = activeRouteId;
+    const sidebarFocused = list.contains(document.activeElement);
+    clearActiveRoute();
+    await loadMapSidebar();
+    if (!list.isConnected) return;
+    fitMapOverview();
+    if (sidebarFocused) list.querySelector(`[data-locate="${before}"]`)?.focus();
 }
 
 // ---------- 4. СТРАНИЦА МАРШРУТА ----------
@@ -229,29 +240,26 @@ async function renderRoutePage(id) {
     const stopsHtml = points.length ? points.map((point, index) => {
         const place = point.place || {};
         const isPartner = place.is_partner === true || /партн/i.test(String(place.place_type || place.type_name || ''));
-        const label = index === 0 ? 'Начало прогулки' : (index === points.length - 1 && points.length > 2 ? 'Завершение' : `Остановка ${index + 1}`);
+        const label = index === 0 ? 'Начало' : (index === points.length - 1 ? 'Финиш' : '');
 
-        const time = point.stay_minutes ? `На осмотр: ${point.stay_minutes} мин` : '';
+        const time = point.stay_minutes ? `${fmtDuration(point.stay_minutes)} на осмотр` : '';
 
-        const next = points[index + 1];
         return `
-            <article class="stop">
-                <div class="stop-number">${index + 1}</div>
+            <li class="stop">
+                <div class="stop-index" aria-hidden="true">${index + 1}</div>
                 <div class="stop-body">
-                    ${media('Фото остановки', 115, placeImage(place))}
+                    ${media(point.name, 145, placeImage(place))}
                     <div>
-                        <div class="stop-time">${esc(label)}${point.arrival_time ? ' · ' + esc(point.arrival_time.slice(0, 5)) : ''}${time ? ' · ' + esc(time) : ''}</div>
+                        <div class="stop-time">${[label, point.arrival_time?.slice(0,5), time].filter(Boolean).map(esc).join(' · ')}</div>
                         ${isPartner ? '<span class="badge">Партнёр</span>' : ''}
-                        <h3>${esc(point.name)}</h3>${place.model_3d ? `<a class="model-badge" href="#place/${point.place_id}/3d">Смотреть в 3D</a>` : ''}
+                        <h3>${esc(point.name)}</h3>
 
-                        ${place.description ? `<div class="rich-text stop-description">${excerpt(place.description, 110)}</div>` : ''}
-
-                        <a class="text-button" href="#place/${point.place_id}">${isPartner ? 'Посмотреть предложение' : 'Подробнее о месте'}</a>
+                        <div class="stop-actions"><a class="text-link" href="#place/${point.place_id}">${isPartner ? 'О месте и предложении' : 'О месте'}</a>
+                            ${place.model_3d ? `<a class="text-link" href="#place/${point.place_id}/3d">${icon('cube')} 3D-модель</a>` : ''}</div>
                     </div>
                 </div>
-                ${next ? `<div class="walk">Пеший переход</div>` : ''}
-            </article>`;
-    }).join('') : '<p class="empty">В этом маршруте пока нет точек.</p>';
+            </li>`;
+    }).join('') : '';
 
     const stops = points.map(coordinates);
     const yandexUrl = stops.length && stops.every(Boolean)
@@ -263,40 +271,34 @@ async function renderRoutePage(id) {
         <div class="breadcrumb"><a href="#home">Главная</a> <span>/</span> <a href="#catalog">Маршруты</a> <span>/</span> <span>${esc(route.name)}</span></div>
         <section class="detail-hero">
             <div>
-                <div class="eyebrow">${esc(route.category || route.season || '')} маршрут</div>
+
                 <h1>${esc(route.name)}</h1>
 
-                <div class="lead rich-text">${route.description || ''}</div>
+                <div class="lead rich-text">${routeDescription(route)}</div>
 
                 <div class="facts">
-                    <div><span class="value">${fmtDuration(route.total_minutes)}</span><span class="label">Длительность</span></div>
+                    <div><span class="value">${fmtDuration(route.total_minutes)}</span><span class="label">На осмотр</span></div>
                     <div><span class="value">${fmtKm(route.length_km)}</span><span class="label">Расстояние</span></div>
                     <div><span class="value">${points.length}</span><span class="label">Остановок</span></div>
                     <div><span class="value">${esc(route.category || route.season || '—')}</span><span class="label">Тема</span></div>
                 </div>
 
                 <div class="route-actions" role="group" aria-label="Начать прогулку">
-                    <a class="button dark" href="#map" onclick="selectMapTab('routes');pendingRouteId=${Number(route.id)}">Посмотреть маршрут на карте</a>
-                    ${yandexUrl ? `<a class="button" href="${yandexUrl}" target="_blank" rel="noopener">Открыть в Яндекс.Картах</a>` : ''}
+                    <a class="button dark" href="#map" onclick="selectMapTab('routes');pendingRouteId=${Number(route.id)}">${icon('map')} Маршрут на карте</a>
+                    ${yandexUrl ? `<a class="button" href="${yandexUrl}" target="_blank" rel="noopener">${icon('arrow-up-right')} Яндекс Карты</a>` : ''}
 
                 </div>
             </div>
             ${media(route.name, 360, routeImage(route))}
         </section>
 
-        <div class="narrow">
-            <section class="article-section">
-                <h2>Начало и конец маршрута</h2>
-
-                ${first && last ? `
-                <div class="start-end">
-                    <div><span class="field-label">Начало</span><strong>${esc(first.name)}</strong></div>
-                    <div><span class="field-label">Завершение</span><strong>${esc(last.name)}</strong></div>
-                </div>` : ''}
-            </section>
-            <section>
-                <h2>Остановки маршрута</h2>
-                ${stopsHtml}
+        <div class="itinerary">
+            ${first && last ? `<aside class="itinerary-index" aria-label="Откуда и куда"><h2>Путь</h2><div class="start-end">
+                <div><span class="field-label">Начало</span><strong>${esc(first.name)}</strong></div>
+                <div><span class="field-label">Финиш</span><strong>${esc(last.name)}</strong></div>
+            </div></aside>` : ''}
+            <section class="itinerary-stops"><h2>Остановки маршрута</h2>
+                ${stopsHtml ? `<ol class="itinerary-list" role="list">${stopsHtml}</ol>` : '<p class="empty">В этом маршруте пока нет остановок.</p>'}
             </section>
         </div>
     </div>`;
@@ -319,57 +321,58 @@ async function renderPlacePage(id, modelOnly = false) {
         return;
     }
 
-    const descriptionParts = (place.description || '').split('</p>');
+    const descriptionParts = placeDescription(place).split('</p>');
     const firstParagraph = descriptionParts[0] ? descriptionParts[0].replace('<p>', '') : '';
     const restOfText = descriptionParts.slice(1).join('</p>');
     const hasStory = Boolean(restOfText.trim() || place.facts || place.image_2_url);
 
-    app.innerHTML = `<div class="wrap">
-        <div class="breadcrumb"><a href="#map">К карте</a><span>/</span><span>${esc(place.name)}</span></div>
+    app.innerHTML = `<div class="wrap place-detail">
+        <div class="breadcrumb"><a href="#map">Карта</a><span>/</span><span>${esc(place.name)}</span></div>
         <section class="detail-hero">
             <div>
-                <div class="eyebrow">${esc(place.type_name || place.place_type || 'Достопримечательность')}</div>
                 <h1>${esc(place.name)}</h1>
+                ${place.type_name || place.place_type ? `<p class="detail-type">${esc(place.type_name || place.place_type)}</p>` : ''}
                 ${firstParagraph ? `<div class="lead rich-text">${firstParagraph}</div>` : ''}
                 <p class="field-label">Адрес</p><p class="field-value">${esc(place.address || 'Адрес уточняется')}</p>
-                <a href="https://yandex.ru/maps/?text=${encodeURIComponent(place.name + ', ' + (place.address || 'Коломна'))}" target="_blank" rel="noopener" class="button dark">Открыть в Яндекс.Картах</a>
+                <div class="actions">
+                    <a href="https://yandex.ru/maps/?text=${encodeURIComponent(place.name + ', ' + (place.address || 'Коломна'))}" target="_blank" rel="noopener" class="button">${icon('arrow-up-right')} Яндекс Карты</a>
+                    ${place.model_3d ? `<button class="text-link" type="button" data-model-jump>${icon('cube')} К 3D-модели</button>` : ''}
+                </div>
             </div>
             ${media(place.name, 360, placeImage(place))}
         </section>
         ${hasStory || place.model_3d ? `<div class="place-body">
-            ${hasStory ? `<section class="article-section">
-                <div class="eyebrow">Знакомство с городом</div><h2>О месте</h2>
+            ${hasStory ? `<section class="place-article" aria-labelledby="place-story-title">
+                <h2 id="place-story-title">О месте</h2>
                 ${place.image_2_url ? `<div class="place-photo">${media(place.name + ' — другой ракурс', 340, place.image_2_url)}</div>` : ''}
                 ${restOfText.trim() ? `<div class="rich-text">${restOfText}</div>` : ''}
-                ${place.facts ? `<div class="rich-text place-story">${place.facts}</div>` : ''}
+                ${place.facts ? `<div class="rich-text place-story">${placeFacts(place.facts)}</div>` : ''}
             </section>` : ''}
-            ${place.model_3d ? `<section class="article-section" id="place-model-section"><div class="eyebrow">Рассмотреть поближе</div><h2>3D-модель</h2>${modelBlock(place, 430)}</section>` : ''}
+            ${place.model_3d ? `<section id="place-model-section" aria-labelledby="place-model-title">
+                <div class="inline-model-head"><div><h2 id="place-model-title" tabindex="-1">3D-модель</h2>
+                    ${place.model_label && place.model_label !== place.name ? `<p>${esc(place.model_label)}</p>` : ''}</div>
+                    <button class="icon-button model-enlarge" type="button" data-model-dialog-link title="На весь экран" aria-label="Открыть 3D на весь экран">${icon('expand')}</button></div>
+                ${modelBlock(place, 248, true)}
+            </section>` : ''}
         </div>` : ''}
-        <section class="place-end"><div><div class="eyebrow">Продолжить прогулку</div><h2>Продолжить знакомство с городом</h2><p>Посмотрите другие места и выберите следующую остановку.</p></div>
-            <a class="button dark" href="#map" onclick="pendingPlaceId=${Number(place.id)};selectMapTab('places')">Вернуться к карте города</a>
+        <section class="place-end"><h2>Место на карте</h2>
+            <a class="text-link" href="#map" onclick="pendingPlaceId=${Number(place.id)};selectMapTab('places')">${icon('map')} Показать место</a>
         </section>
     </div>`;
-    if (modelOnly && place.model_3d) {
-        const section = document.getElementById('place-model-section');
-        section?.scrollIntoView({ block: 'start', behavior: 'instant' });
-        const widget = section?.querySelector('.model-widget');
-        if (widget) openModel(widget);
-    }
+    if (!place.model_3d) return;
+    const section = document.getElementById('place-model-section');
+    const widget = section.querySelector('.model-widget');
+    const expand = section.querySelector('[data-model-dialog-link]');
+    document.querySelector('[data-model-jump]').onclick = () => {
+        document.getElementById('place-model-title').focus({ preventScroll: true });
+        section.scrollIntoView({ block: 'center' });
+    };
+    expand.onclick = () => openPlaceModelDialog(place, expand, widget);
+    if (modelOnly) openPlaceModelDialog(place, null, widget);
+    else watchInlineModel(widget);
 }
 
 // ---------- ЛОГИКА ДАННЫХ ----------
-async function loadHomeRoutes() {
-    const container = document.getElementById('home-routes');
-    container.innerHTML = '<p class="empty" role="status">Загрузка маршрутов…</p>';
-    try {
-        const routes = await fetchRoutes();
-        if (!container.isConnected) return;
-        container.innerHTML = routes.length ? routes.slice(0, 3).map(routeCard).join('') : '<p class="empty">Маршруты пока не добавлены.</p>';
-    } catch (error) {
-        if (container.isConnected) loadError(container, loadHomeRoutes, error);
-    }
-}
-
 async function loadHotelWelcome() {
     const slug = new URLSearchParams(location.search).get('hotel');
     if (!slug) return;
@@ -377,28 +380,13 @@ async function loadHotelWelcome() {
     try {
         const hotel = (await fetchPlaces()).find(place => place.hotel_slug === slug);
         if (!hotel || !container.isConnected) return;
-        container.innerHTML = `<h2>${esc(hotel.name)}</h2><p>Начните прогулку от отеля.</p><div><a class="button dark" href="#map">Выбрать маршрут на карте</a><a class="text-link" href="hotel-qr/${encodeURIComponent(slug)}.svg" download>Скачать QR-код</a></div>`;
+        container.innerHTML = `<h2>${esc(hotel.name)}</h2><p>На карте можно построить путь от гостиницы до начала прогулки.</p><div><a class="button dark" href="#map" onclick="selectMapTab('routes')">Выбрать маршрут на карте</a><a class="text-link" href="hotel-qr/${encodeURIComponent(slug)}.svg" download>${icon('download')} Скачать QR-код</a></div>`;
         container.hidden = false;
     } catch (error) {
         if (!container.isConnected) return;
         container.hidden = false;
         loadError(container, loadHotelWelcome, error);
     }
-}
-
-function initHomePreview() {
-    if (typeof L === 'undefined') return;
-    const preview = document.getElementById('home-map-preview');
-    homePreviewObserver = new IntersectionObserver(entries => {
-        if (!entries[0].isIntersecting || !preview.isConnected) return;
-        homePreviewObserver.disconnect();
-        homePreview = L.map(preview, {
-            zoomControl: false, dragging: false, scrollWheelZoom: false,
-            doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false
-        }).setView([55.104, 38.765], 13);
-        mapTiles().addTo(homePreview);
-    });
-    homePreviewObserver.observe(preview);
 }
 
 function matchesCatalogFilters(route) {
@@ -417,7 +405,7 @@ async function loadCatalogRoutes() {
         event.currentTarget.setAttribute('aria-expanded', String(open));
     };
     container.innerHTML = '<p class="empty" role="status">Загрузка…</p>';
-    found.textContent = 'Найдено: …';
+    found.textContent = '';
     let routes;
     try {
         routes = await fetchRoutes();
@@ -433,7 +421,7 @@ async function loadCatalogRoutes() {
     const groups = [
         ['category', 'Категория', uniq(routes.map(r => r.category)).map(value => [value, value])],
         ['season', 'Сезон', uniq(routes.map(r => r.season)).map(value => [value, seasonLabels[value] || value])],
-        ['duration', 'Длительность', [['short', 'До 2 часов'], ['long', 'От 2 часов']]]
+        ['duration', 'Время на осмотр', [['short', 'До 2 часов'], ['long', 'От 2 часов']]]
     ];
     panel.innerHTML = groups.map(([key, label, options]) => options.length
         ? `<div class="catalog-filter-group" role="group" aria-label="${label}"><span>${label}</span><div>${options.map(([value, name]) =>
@@ -441,9 +429,9 @@ async function loadCatalogRoutes() {
         ).join('')}</div></div>` : '').join('') + '<button type="button" class="chip catalog-reset">Сбросить</button>';
     const draw = () => {
         const list = routes.filter(matchesCatalogFilters);
-        found.textContent = `Найдено: ${list.length}`;
+        found.textContent = `Маршруты · ${list.length}`;
         container.innerHTML = list.length ? list.map(routeCard).join('')
-            : `<p class="empty">${routes.length ? 'По выбранным фильтрам ничего не найдено.' : 'Маршруты не найдены.'}</p>`;
+            : `<p class="empty">${routes.length ? 'С такими фильтрами маршрутов нет.' : 'Маршруты не найдены.'}</p>`;
         panel.querySelectorAll('[data-filter]').forEach(button => {
             const selected = catalogFilters[button.dataset.filter] === button.dataset.value;
             button.classList.toggle('active', selected);
@@ -473,62 +461,54 @@ function selectMapTab(tab) {
 window.switchMapTab = function (tab) {
     selectMapTab(tab);
     document.getElementById('map-search').value = mapQuery;
-    document.querySelectorAll('.side-tabs button').forEach((btn, i) => {
-        const active = (i === 0 && tab === 'routes') || (i === 1 && tab === 'places');
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-    });
-    document.getElementById('map-title').textContent = tab === 'routes' ? 'Готовые прогулки' : 'Достопримечательности';
+    document.querySelectorAll('[data-map-tab]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.mapTab === tab)));
+    setMapFiltersOpen(Boolean(tab === 'places' ? mapPlaceType : mapSeason));
     clearActiveRoute();
     drawAllPlacesOnMap(mapPlaces, false);
     loadMapSidebar();
 };
 
-// Обычный маркер (круглый)
 function pinIcon(label, number) {
     return L.divIcon({
         className: 'custom-pin',
-        html: `<div class="pin"><div class="pin-dot ${number ? 'num' : ''}">${number || ''}</div>${label ? `<div class="pin-label">${esc(label)}</div>` : ''}</div>`,
-        iconSize: [30, 30], iconAnchor: [15, 15]
+        html: `<div class="pin"><div class="pin-dot ${number ? 'num' : 'place-pin'}">${number || ''}</div>${label ? `<div class="pin-label">${esc(label)}</div>` : ''}</div>`,
+        iconSize: [32, 32], iconAnchor: [16, 16]
     });
 }
 
-// Маркер гостиницы (квадратный, темный)
 function hotelIcon(label) {
     return L.divIcon({
         className: 'custom-pin',
-        html: `<div class="pin"><div class="pin-dot" style="border-radius:0; background:#252525; border-color:#fff; width:24px; height:24px; display:flex; align-items:center; justify-content:center;"><span style="color:white; font-weight:bold; font-size:14px;">H</span></div>${label ? `<div class="pin-label" style="background:#252525; color:#fff;">${esc(label)}</div>` : ''}</div>`,
-        iconSize: [24, 24], iconAnchor: [12, 12]
+        html: `<div class="pin"><div class="pin-dot hotel-pin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V7m18 11v-4a2 2 0 0 0-2-2H8v4m-5 0h18M5 10h2"/></svg></div><div class="pin-label">${esc(label)}</div></div>`,
+        iconSize: [32, 32], iconAnchor: [16, 16]
     });
 }
 
-function popupHtml(name, id, place) {
+function popupHtml(place, number) {
+    const name = esc(place.name);
     const photo = placeImage(place);
-    return `<div class="popup-title">${esc(name)}</div>
-        ${photo ? media(name, 110, photo) : ''}
-        ${place?.description ? `<p class="popup-description">${excerpt(place.description, 145)}</p>` : ''}
-        <a class="button dark place-details popup-details" href="#place/${id}">Подробнее о месте</a>
-        ${place?.model_3d ? `<span class="popup-model-label">Рассмотреть в 3D</span>${modelBlock(place, 190, true)}<a class="text-link" href="#place/${id}/3d">Большой 3D-просмотр</a>` : ''}`;
-}
-
-function popupOptions() {
-    return { minWidth: 200, maxWidth: 300,
-        maxHeight: Math.max(90, Math.min(420, mapInstance.getSize().y - 96)),
-        autoPanPaddingTopLeft: [16, 24], autoPanPaddingBottomRight: [16, 26] };
+    const type = place.type_name || place.place_type;
+    return `<article class="map-place-popup">
+        ${photo ? `<div class="popup-photo">${media('', 106, photo)}</div>` : ''}
+        <div class="popup-copy">
+            <div class="popup-heading">${number ? `<span class="stop-index" aria-label="Остановка ${number}">${number}</span>` : ''}
+                <h2 class="popup-title">${name}</h2></div>
+            ${type || place.address ? `<p class="popup-address">${[type, place.address].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+        </div>
+        <div class="popup-actions">
+            <a class="button dark" href="#place/${place.id}">О месте</a>
+            ${place.model_3d ? `<a class="text-link" href="#place/${place.id}/3d" data-map-model="${place.id}">${icon('cube')} Смотреть в 3D</a>` : ''}
+        </div>
+    </article>`;
 }
 
 function revealMap() {
-    if (window.matchMedia('(max-width: 760px)').matches) setMapView('map');
+    if (narrowMap.matches) setMapView('map');
 }
 
 function setRouteNote(text) {
     const note = document.getElementById('map-route-note');
     if (note) { note.textContent = text; note.hidden = !text; }
-}
-
-function setCrumb(text) {
-    const el = document.getElementById('map-crumb');
-    if (el) el.textContent = text;
 }
 
 function clearActiveRoute() {
@@ -538,16 +518,13 @@ function clearActiveRoute() {
     setRouteNote('');
     if (routeLayer && mapInstance) { mapInstance.removeLayer(routeLayer); routeLayer = null; }
     hotelLayer = null;
-    const button = document.getElementById('hotel-route-button');
-    if (button) { button.hidden = true; button.onclick = null; }
-    document.querySelectorAll('.selected-route-summary').forEach(summary => summary.remove());
+    document.getElementById('map-context').hidden = true;
+    document.getElementById('map-browse').hidden = false;
     if (placesLayer && mapInstance && !mapInstance.hasLayer(placesLayer)) placesLayer.addTo(mapInstance);
-    setCrumb('Коломна / все места');
-    document.querySelectorAll('.side-card.active').forEach(card => card.classList.remove('active'));
 }
 
 function mapTiles() {
-    return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 });
+    return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 });
 }
 
 async function initMap() {
@@ -561,7 +538,17 @@ async function initMap() {
         notice.textContent = 'Не удалось загрузить подложку карты. Маркеры и маршруты доступны.';
         notice.hidden = false;
     }).on('load', () => { notice.hidden = failedTiles === 0; }).addTo(map);
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    const zoom = L.control.zoom({ position: 'topright', zoomInTitle: 'Приблизить', zoomOutTitle: 'Отдалить' }).addTo(map);
+    const tools = zoom.getContainer();
+    tools.querySelector('.leaflet-control-zoom-in').innerHTML = icon('plus');
+    tools.querySelector('.leaflet-control-zoom-out').innerHTML = icon('minus');
+    const fit = L.DomUtil.create('button', 'map-fit', tools);
+    fit.type = 'button';
+    fit.title = 'Показать весь выбранный маршрут или все места';
+    fit.setAttribute('aria-label', fit.title);
+    fit.innerHTML = icon('position');
+    L.DomEvent.on(fit, 'click', fitMapOverview);
+    L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 105 }).addTo(map);
     mapResizeObserver = new ResizeObserver(() => { if (map === mapInstance) map.invalidateSize(); });
     mapResizeObserver.observe(document.querySelector('.map-canvas'));
     await loadMapPlaces(map);
@@ -586,7 +573,7 @@ async function loadMapPlaces(map) {
         mapPlaces = places;
         const slug = new URLSearchParams(location.search).get('hotel');
         hotelOrigin = places.find(p => p.hotel_slug && (!slug || p.hotel_slug === slug) && coordinates(p)) || null;
-        drawAllPlacesOnMap(places);
+        drawAllPlacesOnMap(places, false);
     } catch (error) {
         if (map !== mapInstance) return;
         notice.hidden = false;
@@ -598,10 +585,37 @@ async function loadMapPlaces(map) {
 }
 
 function placeMarker(place, pair, number) {
-    const icon = !number && (place.hotel_slug || /гостиница/i.test(place.name))
+    const markerIcon = !number && (place.hotel_slug || /гостиница/i.test(place.name))
         ? hotelIcon(place.name) : pinIcon(place.name, number);
-    return L.marker(pair, { icon, title: place.name, alt: place.name, placeId: Number(place.id) })
-        .bindPopup(popupHtml(place.name, place.id, place), popupOptions());
+    const id = Number(place.id);
+    const marker = L.marker(pair, { icon: markerIcon, title: place.name, alt: place.name, placeId: id, stopNumber: number });
+    return marker.bindPopup(() => {
+        marker.getPopup().options.maxHeight = Math.max(110, Math.min(310, mapInstance.getSize().y - 74));
+        return popupHtml(place, number);
+    }, { className: 'map-popup', minWidth: 0, maxWidth: 290,
+        autoPanPaddingTopLeft: [16, 20], autoPanPaddingBottomRight: [16, 22] })
+        .on('popupopen', event => {
+            mapPopupPlaceId = id;
+            event.target.getElement()?.classList.add('is-focused');
+            const close = event.popup.getElement().querySelector('.leaflet-popup-close-button');
+            close.setAttribute('aria-label', 'Закрыть карточку места');
+            close.innerHTML = icon('xmark');
+            updateMapPlaceSelection(number);
+        }).on('popupclose', event => {
+            mapPopupPlaceId = null;
+            event.target.getElement()?.classList.remove('is-focused');
+            updateMapPlaceSelection();
+        });
+}
+
+function updateMapPlaceSelection(number) {
+    document.querySelectorAll('.side-card[data-place]').forEach(card => {
+        card.classList.toggle('active', card.dataset.place === String(mapPopupPlaceId));
+    });
+    document.querySelectorAll('[data-map-stop]').forEach(button => {
+        if (button.dataset.mapStop === String(number)) button.setAttribute('aria-current', 'location');
+        else button.removeAttribute('aria-current');
+    });
 }
 
 function drawAllPlacesOnMap(visiblePlaces = mapPlaces, fit = true) {
@@ -633,41 +647,89 @@ function locatePlace(place) {
         marker = placeMarker(place, pair).addTo(mapInstance);
         focusedPlace = marker;
     }
-    marker.openPopup();
-    setCrumb(`Коломна / ${place.name}`);
-    document.querySelectorAll('.side-card[data-place]').forEach(card => card.classList.toggle('active', card.dataset.place === String(place.id)));
+    openMapMarker(marker);
 }
 
-const walkCache = {};
+function openMapMarker(marker) {
+    if (!marker) return;
+    marker.openPopup();
+    marker.getPopup()?.getElement()?.querySelector('.leaflet-popup-close-button')?.focus({ preventScroll: true });
+}
+
+const walkCache = new Map();
+let knownWalks;
+function cachedWalks() {
+    if (!knownWalks) {
+        knownWalks = Promise.all(['guide.json', 'walks.json'].map(async file => {
+            const response = await fetch('data/' + file);
+            if (!response.ok) throw Error('Нет локальных маршрутов');
+            return response.json();
+        })).then(([snapshot, paths]) => new Map(snapshot.routes.flatMap(route => {
+            const points = route.points.map(coordinates);
+            return paths[route.id]?.length && points.every(Boolean)
+                ? [[points.map(pair => pair.join(',')).join(';'), paths[route.id]]] : [];
+        }))).catch(() => new Map());
+    }
+    return knownWalks;
+}
+
 async function getWalkPath(latlngs) {
     if (latlngs.length < 2) return null;
+    const key = latlngs.map(pair => pair.join(',')).join(';');
+    if (walkCache.has(key)) return walkCache.get(key);
+    const cached = (await cachedWalks()).get(key);
+    if (cached) return cached;
     const coords = latlngs.map(p => `${p[1]},${p[0]}`).join(';');
-    if (walkCache[coords]) return walkCache[coords];
     try {
         const res = await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coords}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(8000) });
         if (!res.ok) return null;
         const data = await res.json();
         const geometry = data.routes && data.routes[0] && data.routes[0].geometry;
         if (!geometry) return null;
-        return (walkCache[coords] = geometry.coordinates.map(c => [c[1], c[0]]));
+        const path = geometry.coordinates.map(c => [c[1], c[0]]);
+        walkCache.set(key, path);
+        return path;
     } catch (e) {
         return null;
     }
 }
 
+function mapRouteMeta(route) {
+    return [route.length_km != null && fmtKm(route.length_km), route.points_count != null && stopCount(route.points_count),
+        route.total_minutes > 0 && `${fmtDuration(route.total_minutes)} на осмотр`].filter(Boolean).join(' · ');
+}
+
 function renderSelectedRoute(detail) {
-    document.querySelectorAll('.side-card[data-route]').forEach(card => {
-        const selected = card.dataset.route === String(detail.id);
-        card.classList.toggle('active', selected);
-        if (!selected) return;
-        const summary = document.createElement('div');
-        summary.className = 'selected-route-summary';
-        summary.innerHTML = `<p>${excerpt(detail.description, 230)}</p><ol>${detail.points.map(p => `<li>${esc(p.name)}</li>`).join('')}</ol>`;
-        card.lastElementChild.append(summary);
+    const list = document.getElementById('map-sidebar-list');
+    const hadFocus = list.contains(document.activeElement);
+    document.getElementById('map-browse').hidden = true;
+    list.innerHTML = `<article class="map-route-index">
+        <button class="text-link map-back" type="button" onclick="backToMapResults()">${icon('arrow-right')} Все маршруты</button>
+        ${media('', 132, routeImage(detail))}
+        <h2>${esc(detail.name)}</h2>
+        <p class="map-index-meta">${mapRouteMeta({ ...detail, points_count: detail.points.length })}</p>
+        <div class="map-index-actions"><a class="text-link" href="#route/${detail.id}">О маршруте</a>
+            ${hotelOrigin ? `<button type="button" class="text-link map-hotel-link">${icon('map-pin')} От гостиницы</button>` : ''}</div>
+        <h3>Остановки</h3>
+        <ol class="map-stop-list">${detail.points.map((point, index) => `<li>
+            <button type="button" data-map-stop="${index + 1}"><span class="stop-index" aria-hidden="true">${index + 1}</span><span>${esc(point.name)}</span>${icon('map-pin')}</button></li>`).join('')}</ol>
+    </article>`;
+    list.scrollTop = 0;
+    list.querySelectorAll('[data-map-stop]').forEach(button => button.onclick = () => {
+        revealMap();
+        const marker = routeLayer?.getLayers().find(layer => layer.options?.stopNumber === Number(button.dataset.mapStop));
+        openMapMarker(marker);
     });
+    if (hadFocus && !narrowMap.matches) list.querySelector('.map-back').focus({ preventScroll: true });
+    const context = document.getElementById('map-context');
+    context.hidden = false;
+    document.getElementById('map-crumb').textContent = detail.name;
+    document.getElementById('map-context-meta').textContent = stopCount(detail.points.length);
     const button = document.getElementById('hotel-route-button');
     button.hidden = !hotelOrigin;
     button.onclick = () => showHotelRoute(detail.points[0]);
+    const sidebarHotel = list.querySelector('.map-hotel-link');
+    if (sidebarHotel) sidebarHotel.onclick = button.onclick;
 }
 
 async function showRouteOnMap(routeId) {
@@ -686,7 +748,7 @@ async function showRouteOnMap(routeId) {
     }
     if (!map || map !== mapInstance || request !== routeRequest) return;
     if (!detail?.points?.length) {
-        setCrumb('Коломна / в этом маршруте пока нет точек');
+        setRouteNote('В этом маршруте пока нет остановок.');
         return;
     }
     const latlngs = detail.points.map(coordinates);
@@ -694,6 +756,7 @@ async function showRouteOnMap(routeId) {
         setRouteNote('В маршруте есть остановки с неверными координатами.');
         return;
     }
+    revealMap();
     clearActiveRoute();
     activeRouteId = routeId;
     activeRouteDetail = detail;
@@ -709,31 +772,37 @@ async function showRouteOnMap(routeId) {
                 interactive: false, className: 'muted-place' }).addTo(currentLayer);
         }
     }
-    const line = L.polyline(latlngs, { color: '#704a32', weight: 4, dashArray: '7, 8',
+    const line = L.polyline(latlngs, { color: '#772826', weight: 4, dashArray: '7, 8',
         opacity: .9, className: 'walking-route' }).addTo(currentLayer);
     detail.points.forEach((p, i) => {
         placeMarker({ ...p.place, id: p.place_id, name: p.name }, latlngs[i], i + 1).addTo(currentLayer);
     });
-    revealMap();
     map.invalidateSize();
     map.fitBounds(latlngs, { padding: [55, 55], maxZoom: 16, animate: false });
-    setCrumb(`Коломна / ${detail.name}`);
     renderSelectedRoute(detail);
-    setRouteNote('Уточняем пешеходный путь между остановками…');
+    setRouteNote('Строим пешеходный путь…');
     const path = await getWalkPath(latlngs);
     if (routeLayer !== currentLayer || map !== mapInstance) return;
     if (path) {
-        line.setLatLngs(path);
-        if (!hotelLayer) map.fitBounds(L.latLngBounds(path), { padding: [45, 45], maxZoom: 16, animate: false });
+        line.setLatLngs(path).setStyle({ dashArray: null });
+        const stroke = line.getElement();
+        if (stroke && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const length = stroke.getTotalLength();
+            stroke.animate([{ strokeDasharray: length + 'px', strokeDashoffset: length + 'px' },
+                { strokeDasharray: length + 'px', strokeDashoffset: '0px' }], { duration: 460, easing: 'ease-out' });
+        }
+        if (!hotelLayer && !mapPopupPlaceId) map.fitBounds(L.latLngBounds(path), { padding: [45, 45], maxZoom: 16, animate: false });
     }
-    if (!hotelLayer) setRouteNote(path ? 'Пешеходный маршрут · номера обозначают остановки'
-        : 'Схема остановок. Пеший путь можно открыть в Яндекс.Картах на странице маршрута.');
+    if (!hotelLayer) setRouteNote(path ? ''
+        : 'Показана схема остановок. Пеший путь доступен в Яндекс Картах на странице маршрута.');
 }
 
 async function showHotelRoute(firstStop) {
     const map = mapInstance;
     const route = routeLayer;
     if (!map || !route || !hotelOrigin) return;
+    revealMap();
+    map.closePopup();
     const start = coordinates(hotelOrigin), end = coordinates(firstStop);
     if (!start || !end) return;
     if (hotelLayer) route.removeLayer(hotelLayer);
@@ -756,17 +825,28 @@ async function showHotelRoute(firstStop) {
         : `Схема пути от отеля до остановки «${firstStop.name}». Пешеходный сервис недоступен.`);
 }
 
+function setMapFiltersOpen(open) {
+    document.getElementById('map-filters').hidden = !open;
+    document.getElementById('map-filter-toggle').setAttribute('aria-expanded', String(open));
+}
+
 async function loadMapSidebar() {
     const listContainer = document.getElementById('map-sidebar-list');
     if (!listContainer) return;
     const request = ++sidebarRequest;
-    listContainer.innerHTML = '<p class="empty" role="status">Загрузка…</p>';
-    const filtersBox = document.getElementById('map-filters');
-    document.getElementById('map-filter-toggle').onclick = event => {
-        const open = filtersBox.classList.toggle('open');
-        event.currentTarget.setAttribute('aria-expanded', String(open));
-    };
+    const filters = document.getElementById('map-filters');
+    const toggle = document.getElementById('map-filter-toggle');
+    const search = document.getElementById('map-search');
+    const found = document.getElementById('map-found');
+    const reset = document.getElementById('map-filter-reset');
     const isPlaces = currentMapTab === 'places';
+    let selected = isPlaces ? mapPlaceType : mapSeason;
+    document.getElementById('map-browse').hidden = false;
+    if (selected) setMapFiltersOpen(true);
+    toggle.onclick = () => setMapFiltersOpen(filters.hidden);
+    search.oninput = event => { mapQuery = event.target.value; };
+    found.textContent = '';
+    listContainer.innerHTML = '<p class="empty" role="status">Загрузка…</p>';
     let items;
     try {
         items = isPlaces ? await fetchPlaces() : await fetchRoutes();
@@ -774,33 +854,55 @@ async function loadMapSidebar() {
         if (listContainer.isConnected && request === sidebarRequest) loadError(listContainer, loadMapSidebar, error);
         return;
     }
-    if (!listContainer.isConnected || request !== sidebarRequest) return;
+    if (!listContainer.isConnected || request !== sidebarRequest || activeRouteDetail) return;
+
     const keyOf = item => isPlaces ? (item.type_name || item.place_type) : (item.category || item.season);
     const options = uniq(items.map(keyOf));
-    const selected = isPlaces ? mapPlaceType : mapSeason;
-    filtersBox.innerHTML = [['', 'Все'], ...options.map(option => [option, option])]
-        .map(([value, label]) => `<button class="chip ${selected === value ? 'active' : ''}" aria-pressed="${selected === value}" data-v="${esc(value)}">${esc(label)}</button>`).join('');
-    filtersBox.querySelectorAll('.chip').forEach(button => button.onclick = () => {
-        if (isPlaces) mapPlaceType = button.dataset.v; else mapSeason = button.dataset.v;
-        loadMapSidebar();
-    });
+    filters.innerHTML = [['', 'Все'], ...options.map(option => [option, option])]
+        .map(([value, label]) => `<button type="button" class="chip" aria-pressed="${selected === value}" data-v="${esc(value)}">${esc(label)}</button>`).join('');
+
     const draw = () => {
         const query = mapQuery.trim().toLocaleLowerCase('ru');
         const list = items.filter(item => (!selected || keyOf(item) === selected) && (!query || item.name.toLocaleLowerCase('ru').includes(query)));
-        document.getElementById('map-found').textContent = isPlaces ? `Мест: ${list.length} · с 3D-моделью: ${list.filter(p => p.model_3d).length}` : `Маршрутов: ${list.length}`;
-        if (isPlaces) { clearActiveRoute(); drawAllPlacesOnMap(list, false); setCrumb(query || selected ? `Коломна / найдено мест: ${list.length}` : 'Коломна / все места'); }
-        listContainer.innerHTML = list.length ? list.map(item => `<article class="side-card ${!isPlaces && String(item.id) === String(activeRouteId) ? 'active' : ''}" ${isPlaces ? 'data-place' : 'data-route'}="${Number(item.id)}">
-            ${media(item.name, 88, isPlaces ? placeImage(item) : routeImage(item))}<div><h3>${esc(item.name)}</h3><p>${isPlaces ? esc(keyOf(item) || 'Место') : [item.total_minutes ? fmtDuration(item.total_minutes) : '', fmtKm(item.length_km)].filter(value => value && value !== '—').join(' · ')}</p>
-            <div class="side-actions"><button class="map-locate" type="button" data-locate="${Number(item.id)}" ${isPlaces && !coordinates(item) ? 'disabled' : ''}>${metaIcon('pin')} На карте</button><a class="text-link" href="#${isPlaces ? 'place' : 'route'}/${Number(item.id)}">Подробнее</a>${isPlaces && item.model_3d ? `<a class="model-badge" href="#place/${Number(item.id)}/3d">3D-модель</a>` : ''}</div></div></article>`).join('') : '<p class="empty">Ничего не найдено. Измените запрос или фильтр.</p>';
+        found.textContent = isPlaces ? `Мест: ${list.length}` : `Маршрутов: ${list.length}`;
+        reset.hidden = !query && !selected;
+        toggle.classList.toggle('has-filter', Boolean(selected));
+        filters.querySelectorAll('.chip').forEach(button => button.setAttribute('aria-pressed', String(selected === button.dataset.v)));
+        if (isPlaces) drawAllPlacesOnMap(list, false);
+        listContainer.innerHTML = list.length ? list.map(item => {
+            const id = Number(item.id);
+            return `<article class="side-card" ${isPlaces ? 'data-place' : 'data-route'}="${id}">
+                ${media('', 76, isPlaces ? placeImage(item) : routeImage(item))}
+                <div><h3><a href="#${isPlaces ? 'place' : 'route'}/${id}">${esc(item.name)}</a></h3>
+                    <p>${isPlaces ? esc(keyOf(item) || 'Место') : mapRouteMeta(item)}</p>
+                    <div class="side-actions">
+                        <button class="map-locate" type="button" data-locate="${id}" ${isPlaces && !coordinates(item) ? 'disabled' : ''}>${icon('map-pin')} На карте<span class="sr-only"> — ${esc(item.name)}</span></button>
+                        ${isPlaces && item.model_3d ? `<a class="model-badge" href="#place/${id}/3d" data-map-model="${id}">${icon('cube')} 3D<span class="sr-only"> — ${esc(item.name)}</span></a>` : ''}
+                    </div></div></article>`;
+        }).join('') : '<p class="empty">Ничего не найдено. Измените запрос или фильтр.</p>';
+        listContainer.scrollTop = 0;
         listContainer.querySelectorAll('[data-locate]').forEach(button => button.onclick = () => {
             const item = list.find(entry => String(entry.id) === button.dataset.locate);
             if (isPlaces) locatePlace(item); else showRouteOnMap(item.id);
         });
-        if (!isPlaces && activeRouteDetail) renderSelectedRoute(activeRouteDetail);
     };
-    document.getElementById('map-search').oninput = event => { mapQuery = event.target.value; draw(); };
+    filters.querySelectorAll('.chip').forEach(button => button.onclick = () => {
+        selected = button.dataset.v;
+        if (isPlaces) mapPlaceType = selected; else mapSeason = selected;
+        draw();
+    });
+    search.oninput = event => { mapQuery = event.target.value; draw(); };
     draw();
 }
+
+app.addEventListener('click', event => {
+    const link = event.target.closest('a[data-map-model]');
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const place = mapPlaces.find(item => Number(item.id) === Number(link.dataset.mapModel));
+    if (!place?.model_3d) return;
+    event.preventDefault();
+    openPlaceModelDialog(place, link);
+});
 
 // ---------- РОУТИНГ ----------
 function setActiveNav(name) {
@@ -813,10 +915,14 @@ function setActiveNav(name) {
 
 function router() {
     const hash = window.location.hash || '#home';
+    if (homeSession && ['#home', '#about', '#home/about', '#home/routes', '#home/map'].includes(hash)) {
+        applyHomeHash(hash);
+        return;
+    }
     pageVersion++;
     routeRequest++; sidebarRequest++;
-    homePreviewObserver?.disconnect(); homePreviewObserver = null;
-    homePreview?.remove(); homePreview = null;
+    destroyHome();
+    stopWatchingInlineModel();
     mapResizeObserver?.disconnect(); mapResizeObserver = null;
     if (mapInstance) {
         mapInstance.remove(); mapInstance = null; placesLayer = null; routeLayer = null; activeRouteId = null;
@@ -850,14 +956,17 @@ function router() {
         loadCatalogRoutes();
         window.scrollTo({ top: 0, behavior: 'instant' });
     } else {
-        const toAbout = hash === '#about' || hash === '#home/about';
-        setActiveNav(toAbout ? 'about' : '');
         app.innerHTML = renderHome();
-        loadHomeRoutes();
-        loadHotelWelcome();
-        initHomePreview();
-        if (toAbout) document.getElementById('about').scrollIntoView(); else window.scrollTo({ top: 0, behavior: 'instant' });
+        mountHome();
+        applyHomeHash(hash);
     }
+}
+
+function applyHomeHash(hash) {
+    const target = { '#about': 'about', '#home/about': 'about', '#home/routes': 'home-walks', '#home/map': 'home-map' }[hash];
+    setActiveNav(target === 'about' ? 'about' : '');
+    if (target) document.getElementById(target)?.scrollIntoView();
+    else window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 window.addEventListener('hashchange', router);

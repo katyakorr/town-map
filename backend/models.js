@@ -7,10 +7,10 @@ const { createHash } = require('node:crypto');
 const definitions = [
   ['kolomenskaya-pastila', 'Музей «Коломенская пастила»', ['Музей «Коломенская пастила»']],
   ['pastila-factory', 'Музейная фабрика пастилы', ['Музейная фабрика «Коломенская пастила»', 'Музейная фабрика пастилы']],
-  ['marinkina-tower', 'Маринкина башня и стена кремля', ['Коломенский кремль', 'Стены Коломенского кремля', 'Маринкина (Коломенская) башня', 'Маринкина башня'], 'marinkina-tower-v2', 'preview.png'],
+  ['marinkina-tower', 'Маринкина башня и стена кремля', ['Коломенский кремль', 'Стены Коломенского кремля', 'Маринкина (Коломенская) башня', 'Маринкина башня'], 'marinkina-tower-v2', 'marinkina-tower-regular.glb'],
   ['kalachnaya', 'Музей «Калачная»', ['Музей «Калачная»', 'Кофейня при музее «Калачная»']],
   ['kuznechnaya-sloboda', 'Музей «Кузнечная слобода»', ['Музей «Кузнечная слобода»']],
-  ['staro-golutvin', 'Старо-Голутвин монастырь', ['Старо-Голутвин монастырь', 'Богоявленский Старо-Голутвин монастырь']],
+  ['staro-golutvin', 'Старо-Голутвин монастырь', ['Старо-Голутвин монастырь', 'Богоявленский Старо-Голутвин монастырь'], 'staro-golutvin', 'staro-golutvin-regular.glb'],
   ['toy-museum', 'Музей любимой игрушки', ['Музей любимой игрушки']],
   ['flood-scale', 'Шкала уровней паводковых вод', ['Шкала уровней паводковых вод']],
   ['dom-samovara', 'Музей «Дом самовара»', ['Музей «Дом самовара»']],
@@ -29,15 +29,12 @@ function normalizeName(name) {
 }
 
 const root = path.join(__dirname, '../artifacts/3d');
-const posterRoot = path.join(__dirname, '../frontend/media/model-posters');
-const assets = definitions.map(([slug, label, names, directory = slug, poster = 'view-1.png']) => {
-  const file = path.join(root, directory, `${slug}.glb`);
+const assets = definitions.map(([slug, label, names, directory = slug, filename = `${slug}.glb`]) => {
+  const file = path.join(root, directory, filename);
   const version = createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
   return {
     slug, label, names, file, version,
     bytes: fs.statSync(file).size,
-    posterSource: path.join(root, directory, poster),
-    posterFile: path.join(posterRoot, `${slug}.webp`),
     src: `/media/models/${slug}.glb?v=${version}`,
     poster: `/media/model-posters/${slug}.webp?v=${version}`
   };

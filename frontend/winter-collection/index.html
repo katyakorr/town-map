@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Зимняя Коломна — Городские тропы</title>
+  <link rel="icon" href="/media/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="./winter.css">
+  <script type="module" src="./winter.js"></script>
+</head>
+<body>
+  <header class="winter-header">
+    <div class="winter-wrap">
+      <a class="brand" href="/" aria-label="Городские тропы — главная"><svg class="icon brand-mark" aria-hidden="true"><use href="/media/icons/site.svg#brand"></use></svg><span>Городские<br>тропы</span></a>
+      <a class="text-link winter-back" href="/">Вернуться в путеводитель</a>
+    </div>
+  </header>
+  <main class="winter-wrap winter-main">
+    <header class="winter-intro">
+      <h1>Зимняя Коломна</h1>
+      <p>Заснеженные крыши, зимние дворы и тёплый свет в окнах.</p>
+    </header>
+    <div class="winter-models">
+      <label for="winter-models">Миниатюра</label>
+      <select id="winter-models" disabled>
+        <option value="marinkina-tower">Маринкина башня</option>
+      </select>
+    </div>
+    <div class="winter-display">
+      <div class="winter-stage" id="winter-stage" aria-busy="true">
+        <p id="winter-status" class="winter-status" role="status">Загружаем просмотр…</p>
+        <div class="winter-controls" role="group" aria-label="Управление камерой">
+          <button type="button" class="icon-button" data-view="in" aria-label="Приблизить" title="Приблизить"><svg class="icon" aria-hidden="true"><use href="/media/icons/site.svg#plus"></use></svg></button>
+          <button type="button" class="icon-button" data-view="out" aria-label="Отдалить" title="Отдалить"><svg class="icon" aria-hidden="true"><use href="/media/icons/site.svg#minus"></use></svg></button>
+          <button type="button" class="icon-button" data-view="reset" aria-label="Сбросить вид" title="Сбросить вид"><svg class="icon" aria-hidden="true"><use href="/media/icons/site.svg#refresh"></use></svg></button>
+        </div>
+      </div>
+      <aside class="winter-caption" aria-labelledby="winter-title">
+        <h2 id="winter-title">Маринкина башня</h2>
+        <p id="winter-note">Снег лежит на кровле стены, а у дорожки к башне горят два фонаря.</p>
+        <div class="winter-seasons" role="group" aria-label="Оформление">
+          <button type="button" class="text-link" value="winter" aria-pressed="true">Зимняя версия</button>
+          <button type="button" class="text-link" value="gallery" aria-pressed="false">Без снега</button>
+        </div>
+        <p class="winter-hint">Перетащите миниатюру, чтобы повернуть.</p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

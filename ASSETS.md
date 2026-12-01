@@ -1,0 +1,29 @@
+# Фотографии, карта и шрифты
+
+Атрибуция также доступна на странице «Источники и фотографии» (`/credits.html`). Подписи к материалам с Wikimedia Commons размещены рядом с фотографиями.
+
+## Фотографии
+
+Веб-файлы находятся в `frontend/media/photos/`. Копии с Wikimedia Commons уменьшены, сохранены в WebP и кадрируются при показе. Для веб-версий фотографий А.Савина применяется лицензия CC BY-SA 3.0.
+
+| Веб-файл | Фото, автор и лицензия | Использование |
+| --- | --- | --- |
+| `kremlin-1820.webp`, `kremlin-900.webp` | [Маринкина башня, 2025](https://commons.wikimedia.org/wiki/File:Коломна_2025,_Маринкина_башня.jpg), Vsatinet, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Обложка главной страницы. Мобильный файл 900 px, desktop 1820 px |
+| `posad.webp` | [Церковь Николы на Посаде](https://commons.wikimedia.org/wiki/File:Kolomna_04-2014_img38_Posadskaya.jpg), А.Савин, Википедия, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Раздел о Посаде на главной |
+| `pyatnitskie-gates.webp` | `IMG_2901.HEIC`, материал проекта | Обложка прогулки «Кремль и Посад» |
+| `pastila-room.webp` | `mesto1_2.jpg`, материал проекта | Интерьер музея пастилы на главной |
+| `mesto*` и `marshrut*` | Материалы проекта | Фотографии достопримечательностей и маршрутов из каталога |
+
+Для материалов проекта сведения об авторстве и лицензии отсутствуют в исходниках.
+
+## Картография и шрифты
+
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Подложка главной страницы — локальная векторная выборка из [OSM API](https://api.openstreetmap.org/api/0.6/map?bbox=38.744,55.098,38.781,55.114) с полными контурами русла по OSM-отношениям 1759378 и 2853722. JSON доступен на странице источников.
+- `frontend/data/walks.json` содержит пути пяти прогулок, полученные через [OpenStreetMap Routing Service](https://routing.openstreetmap.de/) по координатам остановок проекта. Длины и суммарное время остановок взяты из каталога.
+- Локальные кириллические WOFF-поднаборы [Golos Text](https://github.com/googlefonts/golos-text) и [Lora](https://github.com/cyrealtype/Lora-Cyrillic) и их лицензии находятся в `frontend/fonts/`. Поднабор Lora переименован в Guide Serif по условиям OFL.
+- Лицензия Iconoir хранится рядом со спрайтом в `frontend/media/icons/`.
+
+## 3D-модели
+
+- Модели достопримечательностей хранятся в `artifacts/3d/`, их постеры — в `frontend/media/model-posters/`.
+- Зимние GLB хранятся в `frontend/winter-collection/assets/`. Скрипты сборки и проверки находятся в `artifacts/winter-pilot/`. Базовые GLB башни и монастыря используются как источники для сборки.
