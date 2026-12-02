@@ -9,6 +9,7 @@
 | Веб-файл | Фото, автор и лицензия | Использование |
 | --- | --- | --- |
 | `kremlin-1820.webp`, `kremlin-900.webp` | [Маринкина башня, 2025](https://commons.wikimedia.org/wiki/File:Коломна_2025,_Маринкина_башня.jpg), Vsatinet, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Обложка главной страницы. Мобильный файл 900 px, desktop 1820 px |
+| `kremlin-winter-1440.webp`, `kremlin-winter-720.webp` | Художественная обработка того же снимка Vsatinet с помощью ImageGen | Зимняя обложка главной страницы |
 | `posad.webp` | [Церковь Николы на Посаде](https://commons.wikimedia.org/wiki/File:Kolomna_04-2014_img38_Posadskaya.jpg), А.Савин, Википедия, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Раздел о Посаде на главной |
 | `pyatnitskie-gates.webp` | `IMG_2901.HEIC`, материал проекта | Обложка прогулки «Кремль и Посад» |
 | `pastila-room.webp` | `mesto1_2.jpg`, материал проекта | Интерьер музея пастилы на главной |
@@ -25,5 +26,6 @@
 
 ## 3D-модели
 
-- Модели достопримечательностей хранятся в `artifacts/3d/`, их постеры — в `frontend/media/model-posters/`.
-- Зимние GLB хранятся в `frontend/winter-collection/assets/`. Скрипты сборки и проверки находятся в `artifacts/winter-pilot/`. Базовые GLB башни и монастыря используются как источники для сборки.
+- Обычные GLB хранятся в `artifacts/3d/regular/`. Просмотр использует материалы из GLB и свет `frontend/media/model-light/gallery.hdr`. Постеры находятся в `frontend/media/model-posters/`.
+- Зимние GLB хранятся в `artifacts/3d/winter/` с теми же именами, что и обычные. Постеры зимней коллекции отрендерены из этих моделей и находятся в `frontend/media/model-posters/winter/`.
+- Сервер отдаёт модели из обеих папок по списку из `backend/models.js`. У каждого GLB свой URL с версией. Обе коллекции используют `gallery.hdr`, экспозиция и начальное кадрирование заданы для каждой коллекции в `frontend/js/models.js`.

@@ -28,6 +28,11 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
 .compare main { padding: clamp(36px, 6vw, 90px) var(--gutter); }
 .compare-nav { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--rule); min-height: 65px; padding: 9px var(--gutter); }
 .compare-nav > a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+@media (max-width: 660px) {
+  .compare-nav { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding-block: 4px; }
+  .compare-nav season-switch { grid-area: 1 / 2; }
+  .compare-nav .credits-return { grid-column: 1 / -1; }
+}
 .compare h1 { font: 500 clamp(54px, 8.5vw, 128px)/.93 "Guide Serif", Georgia, serif; letter-spacing: -.075em; margin-bottom: clamp(28px, 4vw, 64px); }
 .credits h2 { margin-block: 30px 12px; font: 500 35px/1.15 "Guide Serif", Georgia, serif; }
 .credits ul { list-style: disc; max-width: 76ch; padding-left: 20px; }

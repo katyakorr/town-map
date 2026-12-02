@@ -34,11 +34,16 @@ app.get('/api/health', (req, res) => {
 // Подключение Frontend
 // Only approved GLBs are public. Keep the original model and review images in
 // one location, without exposing .blend files or temporary preview scripts.
-app.get('/media/models/:slug.glb', (req, res) => {
-  const asset = bySlug.get(req.params.slug);
-  if (!asset) return res.sendStatus(404);
-  res.type('model/gltf-binary').sendFile(asset.file, { maxAge: '1h' });
-});
+for (const [season, url] of [
+  ['regular', '/media/models/:slug.glb'],
+  ['winter', '/media/models/winter/:slug.glb']
+]) {
+  app.get(url, (req, res) => {
+    const model = bySlug.get(req.params.slug)?.variants[season];
+    if (!model) return res.sendStatus(404);
+    res.type('model/gltf-binary').sendFile(model.file, { maxAge: '1h' });
+  });
+}
 app.get('/vendor/model-viewer.min.js', (req, res) => {
   res.sendFile(require.resolve('@google/model-viewer/dist/model-viewer.min.js'), { maxAge: '1d' });
 });

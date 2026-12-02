@@ -1,6 +1,29 @@
 const homePhotos = 'media/photos/';
 let homeSession = null;
 
+function homeCoverPicture(season) {
+    const winter = season === 'winter';
+    const small = winter ? 'kremlin-winter-720.webp' : 'kremlin-900.webp';
+    const large = winter ? 'kremlin-winter-1440.webp' : 'kremlin-1820.webp';
+    return `<picture data-cover-season="${season}"><source media="(max-width: 720px)" srcset="${homePhotos}${small}">
+        <img width="1820" height="1365" src="${homePhotos}${large}" alt="Маринкина башня и кирпичная стена Коломенского кремля" fetchpriority="high"></picture>`;
+}
+
+function homeCoverCredit(season) {
+    return season === 'winter'
+        ? '<a class="winter-cover-credit" href="credits.html">Зимняя обработка снимка</a>'
+        : '<a class="regular-cover-credit" href="https://commons.wikimedia.org/wiki/File:Коломна_2025,_Маринкина_башня.jpg">Vsatinet · CC0</a>';
+}
+
+function homeCoverPhoto() {
+    const season = document.documentElement.dataset.season;
+    return `<div class="home-cover-frame">${homeCoverPicture(season)}
+        <button class="hero-snow-toggle" type="button" aria-label="Снегопад на обложке" aria-pressed="false" hidden>${icon('season-snow')}</button>
+      </div>
+      <figcaption class="wrap caption"><span>Маринкина башня, Коломенский кремль</span>
+        <span class="home-cover-credits">${homeCoverCredit('regular')}${homeCoverCredit('winter')}</span></figcaption>`;
+}
+
 function renderHome() {
     return `
     <section class="home-cover" aria-labelledby="home-title">
@@ -10,11 +33,7 @@ function renderHome() {
           <a class="sign-link" href="#home/routes">Выбрать прогулку ${icon('arrow-right')}</a>
         </div>
       </div>
-      <figure class="home-cover-photo">
-        <picture><source media="(max-width: 720px)" srcset="${homePhotos}kremlin-900.webp">
-          <img width="1820" height="1365" src="${homePhotos}kremlin-1820.webp" alt="Маринкина башня и кирпичная стена Коломенского кремля" fetchpriority="high"></picture>
-        <figcaption class="wrap caption"><span>Маринкина башня, Коломенский кремль</span><a href="https://commons.wikimedia.org/wiki/File:Коломна_2025,_Маринкина_башня.jpg">Vsatinet · CC0</a></figcaption>
-      </figure>
+      <figure class="home-cover-photo" data-cover-season="${document.documentElement.dataset.season}">${homeCoverPhoto()}</figure>
     </section>
     <div class="wrap"><section class="hotel-welcome" id="hotel-welcome" hidden></section></div>
     <section class="home-city wrap" id="about" aria-labelledby="city-title">
@@ -64,6 +83,8 @@ function renderHome() {
 
 function destroyHome() {
     if (!homeSession) return;
+    homeSession.coverEvents.abort();
+    homeSession.stopSnow?.();
     homeSession.observer?.disconnect();
     homeSession.pickerEvents?.abort();
     homeSession.resize?.disconnect();
@@ -71,9 +92,115 @@ function destroyHome() {
     homeSession = null;
 }
 
+function mountHomeCover(state) {
+    const figure = document.querySelector('.home-cover-photo');
+    const frame = figure.querySelector('.home-cover-frame');
+    const snowButton = frame.querySelector('.hero-snow-toggle');
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    let current = frame.querySelector('picture');
+    let pending = null;
+    let finishReveal = null;
+
+    const showingWinter = () => current.dataset.coverSeason === 'winter' &&
+        document.documentElement.dataset.season === 'winter';
+    const syncSnow = () => {
+        if (!showingWinter()) {
+            state.stopSnow?.();
+            state.stopSnow = null;
+            snowButton.hidden = true;
+            return;
+        }
+        if (state.stopSnow) return;
+        import('./hero-snow.js').then(({ mountHeroSnow }) => {
+            if (state === homeSession && frame.isConnected && showingWinter() && !state.stopSnow) {
+                state.stopSnow = mountHeroSnow(frame);
+            }
+        }).catch(console.error);
+    };
+
+    document.addEventListener('seasonchange', async ({ detail: { season } }) => {
+        pending?.remove();
+        pending = null;
+        if (current.dataset.coverSeason === season) {
+            if (!finishReveal) syncSnow();
+            return;
+        }
+
+        const template = document.createElement('template');
+        template.innerHTML = homeCoverPicture(season);
+        const incoming = template.content.firstElementChild;
+        incoming.className = 'home-cover-pending';
+        incoming.setAttribute('aria-hidden', 'true');
+        current.after(incoming);
+        pending = incoming;
+        const image = incoming.querySelector('img');
+        try {
+            await image.decode();
+        } catch {
+            // A responsive source may change while decoding. Keep the current
+            // picture if the new source did not finish loading.
+            if (pending === incoming && !image.complete) await image.decode().catch(() => {});
+        }
+        if (pending !== incoming || !frame.isConnected) return;
+        pending = null;
+        if (!image.naturalWidth) {
+            incoming.remove();
+            syncSnow();
+            return;
+        }
+
+        finishReveal?.();
+        const outgoing = current;
+        outgoing.className = 'home-cover-outgoing';
+        outgoing.setAttribute('aria-hidden', 'true');
+        current = incoming;
+        incoming.className = '';
+        incoming.removeAttribute('aria-hidden');
+        figure.dataset.coverSeason = season;
+        const bounds = frame.getBoundingClientRect();
+        if (motion.matches || bounds.bottom <= 0 || bounds.top >= innerHeight) {
+            outgoing.remove();
+            syncSnow();
+            return;
+        }
+
+        incoming.classList.add('home-cover-reveal');
+        const enteringWinter = season === 'winter';
+        const animation = incoming.animate([
+            { maskPosition: enteringWinter ? '0% 50%' : '100% 50%', opacity: .46 },
+            { maskPosition: enteringWinter ? '100% 50%' : '0% 50%', opacity: 1 }
+        ], { duration: 920, easing: 'cubic-bezier(.27, .12, .38, 1)', fill: 'both' });
+        const finish = () => {
+            animation.cancel();
+            incoming.classList.remove('home-cover-reveal');
+            outgoing.remove();
+            finishReveal = null;
+        };
+        finishReveal = finish;
+        animation.onfinish = () => {
+            if (finishReveal !== finish) return;
+            finish();
+            syncSnow();
+        };
+    }, { signal: state.coverEvents.signal });
+    state.coverEvents.signal.addEventListener('abort', () => {
+        pending?.remove();
+        pending = null;
+        finishReveal?.();
+    }, { once: true });
+    motion.addEventListener('change', () => {
+        if (motion.matches && finishReveal) {
+            finishReveal();
+            syncSnow();
+        }
+    }, { signal: state.coverEvents.signal });
+    syncSnow();
+}
+
 function mountHome() {
-    const state = { map: null, route: null, request: 0, markers: [], stop: 0 };
+    const state = { map: null, route: null, request: 0, markers: [], stop: 0, coverEvents: new AbortController() };
     homeSession = state;
+    mountHomeCover(state);
     const target = document.getElementById('home-map-preview');
     state.observer = new IntersectionObserver(([entry]) => {
         if (!entry.isIntersecting) return;

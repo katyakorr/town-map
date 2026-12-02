@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Скругления — Городские тропы</title>
+  <style>
+    @font-face {
+      font-family: Golos;
+      src: url("../../../frontend/fonts/golos.woff") format("woff");
+      font-weight: 400 900;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Guide Serif";
+      src: url("../../../frontend/fonts/guide-serif.woff") format("woff");
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    :root {
+      color: #29231f;
+      background: #f7f1e7;
+      font: 15px/1.5 Golos, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; border-top: 2px solid #772826; }
+    main { max-width: 1540px; margin-inline: auto; padding: 28px clamp(16px, 4vw, 58px) 40px; }
+    h1 { font: 500 clamp(38px, 5vw, 65px)/1.06 "Guide Serif", Georgia, serif; margin: 0 0 12px; }
+    p { margin: 0; }
+    .lede { color: #68594e; }
+    .controls { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 20px; margin: 24px 0 14px; }
+    .controls > div { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      font: 600 14px/1.3 Golos, Arial, sans-serif;
+      color: inherit;
+      border: 1px solid #b7a89a;
+      border-radius: 10px;
+      min-height: 44px;
+      padding: 7px 12px;
+      background: #fffaf1;
+      cursor: pointer;
+    }
+    button:hover { border-color: #772826; color: #772826; }
+    .controls button[aria-pressed="true"], #options[aria-pressed="true"] { background: #772826; border-color: #772826; color: #fffaf1; }
+    :focus-visible { outline: 2px solid #772826; outline-offset: 3px; }
+    a { color: #772826; text-underline-offset: .22em; }
+    figure { margin: 0; }
+    .image-link { display: block; border-radius: 16px; }
+    img { display: block; width: 100%; height: auto; border: 1px solid #d3c4b8; border-radius: 16px; }
+    figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; margin-top: 10px; }
+    .mobile { margin-top: 18px; padding-top: 13px; border-top: 1px solid #d3c4b8; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Скругления</h1>
+    <p class="lede">10 px для кнопок, полей и миниатюр, 16 px для фотографий и карт, 20 px для 3D-окна.</p>
+    <div class="controls">
+      <div role="group" aria-label="Экран" id="screens">
+        <button type="button" data-screen="cover" aria-pressed="false">Главная</button>
+        <button type="button" data-screen="home-map" aria-pressed="true">Карта на главной</button>
+        <button type="button" data-screen="catalog" aria-pressed="false">Маршруты</button>
+        <button type="button" data-screen="map" aria-pressed="false">Карта города</button>
+        <button type="button" data-screen="model" aria-pressed="false">3D-окно</button>
+      </div>
+      <div role="group" aria-label="Оформление" id="seasons">
+        <button type="button" data-season="winter" aria-pressed="true">Зимнее</button>
+        <button type="button" data-season="regular" aria-pressed="false">Обычное</button>
+      </div>
+    </div>
+    <figure>
+      <a class="image-link" href="home-map-winter.png" id="full-view" target="_blank" rel="noopener" aria-label="Открыть макет в полном размере">
+        <img id="preview" src="home-map-winter.png" width="1440" height="880" alt="Карта на главной, зимнее оформление">
+      </a>
+      <figcaption>
+        <button type="button" id="options" aria-pressed="false">Раскрытый список</button>
+        <span id="caption" aria-live="polite">Карта на главной, зимнее оформление</span>
+      </figcaption>
+    </figure>
+    <div class="mobile">
+      <strong>На телефоне</strong>
+      <a href="home-map-mobile.png" target="_blank" rel="noopener">Выбор маршрута на карте</a>
+      <a href="model-mobile.png" target="_blank" rel="noopener">3D-окно</a>
+    </div>
+  </main>
+  <script>
+    const screens = [...document.querySelectorAll('[data-screen]')];
+    const seasons = [...document.querySelectorAll('[data-season]')];
+    const options = document.getElementById('options');
+    const preview = document.getElementById('preview');
+    const fullView = document.getElementById('full-view');
+    const caption = document.getElementById('caption');
+    let screen = 'home-map', season = 'winter', listOpen = false;
+
+    function render() {
+      const screenshot = screen === 'home-map' && listOpen ? 'home-options' : screen;
+      const title = screens.find(button => button.dataset.screen === screen).textContent;
+      const description = title + (screenshot === 'home-options' ? ', раскрытый список' : '') +
+        (season === 'winter' ? ', зимнее оформление' : ', обычное оформление');
+      const path = screenshot + '-' + season + '.png';
+      preview.alt = description;
+      preview.src = path;
+      fullView.href = path;
+      caption.textContent = description;
+      options.hidden = screen !== 'home-map';
+      options.setAttribute('aria-pressed', listOpen);
+      screens.forEach(button => button.setAttribute('aria-pressed', button.dataset.screen === screen));
+      seasons.forEach(button => button.setAttribute('aria-pressed', button.dataset.season === season));
+    }
+
+    screens.forEach(button => button.addEventListener('click', () => {
+      screen = button.dataset.screen;
+      listOpen = false;
+      render();
+    }));
+    seasons.forEach(button => button.addEventListener('click', () => {
+      season = button.dataset.season;
+      render();
+    }));
+    options.addEventListener('click', () => {
+      listOpen = !listOpen;
+      render();
+    });
+  </script>
+</body>
+</html>

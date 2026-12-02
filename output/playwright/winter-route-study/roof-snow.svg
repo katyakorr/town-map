@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="1104" viewBox="0 0 467 700" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#f8f9f8"/>
+      <stop offset=".55" stop-color="#edf0f0"/>
+      <stop offset="1" stop-color="#9eaeb7"/>
+    </linearGradient>
+    <filter id="soft" x="-4%" y="-8%" width="108%" height="116%">
+      <feGaussianBlur stdDeviation=".36"/>
+    </filter>
+    <mask id="wire"><rect x="-4" y="0" width="475" height="700" fill="white"/><path d="M-1 207 467 180" fill="none" stroke="black" stroke-width="2.1"/></mask>
+  </defs>
+  <g filter="url(#soft)" mask="url(#wire)">
+    <path fill="#586b76" opacity=".57" d="M-1 148c12 5 20 12 30 20l22 16 22 17 20 15-12-5-23-15-21-14L16 166-1 157Z"/>
+    <path fill="url(#snow)" opacity=".94" d="M-2 146c4 1 9 2 13 5 5 4 9 10 14 12 4 2 7 3 12 7l19 15c4 3 7 2 10 4 3 2 7 7 11 8 4 2 6 6 11 9l8 6c-5 0-10-4-15-6-4-1-8-4-11-6-3-3-6-4-10-4-5-1-8-5-13-8-4-2-9-4-13-8-6-5-10-6-14-10-6-5-11-9-16-11l-6-2Z"/>
+    <path fill="#e2e8eb" opacity=".83" d="M87 214c7 3 12 7 16 9 7 4 14 10 19 14-7-2-10-5-15-7-4-2-8-6-12-7Z"/>
+    <path fill="#f3f5f4" opacity=".79" d="M298 361c7 3 15 7 19 12 5 5 9 7 14 8l15 11c-2 1-7-2-10-2-4-1-7-5-12-7-5-2-7-3-11-8Z"/>
+    <path fill="url(#snow)" opacity=".89" d="M349 397c5-1 9 3 13 5 4 3 8 5 11 9 3 3 7 4 10 6l12 9c-5-1-9-4-13-5-3-1-5-5-9-5-3 0-5-4-7-5-5-2-8-6-11-9Z"/>
+    <path fill="#d9e3e7" opacity=".78" d="M403 439c5 1 14 6 21 13l-9-3c-3-3-8-5-12-7Z"/>
+    <path fill="#c1cbd2" opacity=".84" d="M231 106c7 10 12 23 19 36 4 9 8 20 12 30l-4-4c-6-9-8-18-13-27-4-7-8-19-11-23Z"/>
+    <path fill="url(#snow)" opacity=".9" d="M165 212c4-3 11-2 15-3 7-2 12-1 19-1 11-1 17-2 24-1 4 0 5 1 5 2l-15 2c-9 0-18 2-23 2-8 0-12 2-18 3l-12 0Z"/>
+    <path fill="#e7ecee" opacity=".87" d="M238 211c7 0 10 1 15 2 9 1 17-1 23 1 10 3 16 4 20 7-6 0-12-2-17-2-8-1-12 0-18-2-8 0-14-3-23-4Z"/>
+    <path fill="#d9e5e9" opacity=".6" d="M134 235c3-4 9-7 12-8-4 3-9 7-12 10Zm111 18c5-1 10-1 13 1l14 1c-4 2-9 2-15 1-6-1-9-1-12-3Z"/>
+  </g>
+</svg>

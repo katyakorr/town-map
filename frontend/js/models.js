@@ -2,96 +2,64 @@ let modelViewerLibrary = null;
 let modelViewerAttempts = 0;
 let activeModelWidget = null;
 let inlineModelObserver = null;
-let studioEnvironmentRequest = null;
 const modelStates = new WeakMap();
-const DEFAULT_MODEL_ORBIT = '30deg 65deg 105%';
-const STUDIO_ENVIRONMENT = 'media/model-light/studio-v1.hdr';
-
-const modelMaterialFinishes = {
-    stone: ['#e1cba5', .85],
-    sage: ['#a0a26e', .92],
-    clay: ['#b65e44', .82],
-    brick: ['#d58761', .81],
-    wood: ['#86583d', .68],
-    roof: ['#537285', .49, .08],
-    glass: ['#2d4348', .28, .12],
-    leaves: ['#62834e', .88],
-    light_leaf: ['#8c9d5a', .86],
-    '03 · warm limestone': ['#dec6a1', .85],
-    '08 · sage ground': ['#a0a26e', .92],
-    '01 · warm terracotta': ['#a94e37', .84],
-    '05 · recessed openings': ['#303338', .94],
-    '02 · terracotta highlights': ['#c77954', .82],
-    '06 · soft timber': ['#86583d', .68],
-    '04 · dusty blue roof': ['#4d6e82', .55, .05],
-    '09 · soft green foliage': ['#62834e', .88],
-    '10 · light foliage': ['#8c9d5a', .86],
-    'Quiet limestone pavement': ['#bbae92', .89],
-    'Warm retaining wall sandstone': ['#ab8b60', .87],
-    'Hotel warm pale plaster': ['#ddd1b8', .83],
-    'Warm pale estate plaster': ['#e3cfaa', .84],
-    'Warm bistro plaster': ['#dcc5a5', .84],
-    'Dusty blue painted timber': ['#6b8790', .63],
-    'Soft antique gold': ['#cfa54d', .39, .55]
+const MODEL_SETTINGS = {
+    regular: { distance: 105, maxDistance: 250, exposure: .98 },
+    winter: { distance: 99, maxDistance: 240, exposure: .91 }
 };
+const DEFAULT_MODEL_FOV = 30;
+const GALLERY_ENVIRONMENT = 'media/model-light/gallery.hdr';
 
-// Keep the shared material vocabulary while giving the more similar facades
-// and roofs slightly different finishes.
-const modelFinishAccents = {
-    'kolomenskaya-pastila': { clay: ['#b9634b', .82] },
-    'pastila-factory': { brick: ['#bd7350', .85] },
-    'kalachnaya': { roof: ['#4c6c73', .52, .08] },
-    'kuznechnaya-sloboda': { roof: ['#425b63', .57, .08], wood: ['#784f39', .70] },
-    'dom-samovara': { roof: ['#4b6c66', .54, .08] },
-    'artkommunalka': { brick: ['#c1805d', .83] },
-    'kolomensky-patefon': { roof: ['#486376', .49, .08] },
-    'toy-museum': { brick: ['#d58e63', .80] }
-};
-
-function finishModelMaterials(viewer) {
-    const file = new URL(viewer.src, document.baseURI).pathname.split('/').pop();
-    const accents = modelFinishAccents[file.slice(0, -4)];
-    for (const material of viewer.model.materials) {
-        if (!Object.hasOwn(modelMaterialFinishes, material.name)) continue;
-        const finish = accents?.[material.name] ?? modelMaterialFinishes[material.name];
-        const [color, roughness, metallic = 0] = finish;
-        const surface = material.pbrMetallicRoughness;
-        surface.setBaseColorFactor(color);
-        surface.setRoughnessFactor(roughness);
-        surface.setMetallicFactor(metallic);
-    }
+function defaultModelOrbit(settings) {
+    return `30deg 65deg ${settings.distance}%`;
 }
 
-function loadStudioEnvironment() {
-    if (!studioEnvironmentRequest) {
-        studioEnvironmentRequest = fetch(STUDIO_ENVIRONMENT, { signal: AbortSignal.timeout(3500) })
-            .then(response => {
-                if (!response.ok) return null;
-                return response.blob();
-            })
-            // model-viewer uses the URL suffix to select its Radiance loader.
-            .then(blob => blob?.size ? URL.createObjectURL(blob) + '#.hdr' : null)
-            .catch(() => null);
-    }
-    return studioEnvironmentRequest;
+function winterModelsEnabled() {
+    return document.documentElement.dataset.season === 'winter';
+}
+
+function modelSource(widget) {
+    const winter = winterModelsEnabled() && Boolean(widget.dataset.modelWinterSrc);
+    return {
+        winter,
+        src: winter ? widget.dataset.modelWinterSrc : widget.dataset.modelSrc,
+        poster: winter ? widget.dataset.modelWinterPoster : widget.dataset.modelPoster
+    };
+}
+
+function updateModelPoster(widget) {
+    const image = widget.querySelector('.model-poster');
+    const { poster } = modelSource(widget);
+    const samePoster = image.getAttribute('src') === poster;
+    if (!poster) image.removeAttribute('src');
+    else if (!samePoster) image.setAttribute('src', poster);
+    image.hidden = !poster || (samePoster && image.complete && !image.naturalWidth);
+    image.setAttribute('aria-hidden', String(widget.classList.contains('is-ready')));
 }
 
 function modelBlock(place, height, inline = false) {
     if (!place?.model_3d) return '';
     const label = place.model_label || place.name;
+    const winter = place.model_winter;
+    const poster = winterModelsEnabled() && winter?.src ? winter.poster : place.model_poster;
     return `<div class="model-widget ${inline ? 'model-widget-inline' : ''}"
         data-model-src="${esc(place.model_3d)}" data-model-label="${esc(label)}"
+        data-model-poster="${esc(place.model_poster || '')}" data-model-winter-src="${esc(winter?.src || '')}"
+        data-model-winter-poster="${esc(winter?.poster || '')}"
         style="--model-height:${height}px">
         <div class="model-stage">
             <span class="model-placeholder" aria-hidden="true">3D</span>
-            ${place.model_poster ? `<img class="model-poster" src="${esc(place.model_poster)}" alt="${esc(label)} — превью модели" width="640" height="640" loading="lazy">` : ''}
+            <img class="model-poster" ${poster ? `src="${esc(poster)}"` : 'hidden'} alt="${esc(label)} — превью модели" width="720" height="534" loading="lazy">
             <p class="model-status" role="status" aria-live="polite" hidden></p>
         </div>
         <div class="model-footer">
             <button class="model-launch" type="button" data-model-action="load">${icon('cube')} Открыть 3D</button>
             <div class="model-toolbar" hidden>
-                <button type="button" data-model-action="rotate" aria-pressed="false">Автовращение</button>
-                <button type="button" data-model-action="reset" aria-label="Сбросить вид">${icon('refresh')} ${inline ? 'Сбросить' : 'Сбросить вид'}</button>
+                <div class="model-camera-controls" role="group" aria-label="Управление камерой">
+                    <button type="button" data-model-action="rotate" aria-pressed="false">Автовращение</button>
+                    <button type="button" data-model-action="reset" aria-label="Сбросить вид">${icon('refresh')} ${inline ? 'Сбросить' : 'Сбросить вид'}</button>
+                </div>
+                <button class="model-shake" type="button" data-model-action="shake" hidden>${icon('season-snow')} Встряхнуть шар</button>
             </div>
         </div>
         <p class="model-note">${inline ? 'Перетащите модель, чтобы повернуть.' : 'Перетащите модель, чтобы повернуть. Колесо мыши или жест двумя пальцами меняют масштаб.'}</p>
@@ -121,6 +89,7 @@ function openPlaceModelDialog(place, trigger, inlineWidget) {
     dialog.setAttribute('aria-labelledby', 'model-dialog-title');
     dialog.innerHTML = `<div class="model-dialog-inner">
         <header><h2 id="model-dialog-title">${esc(place.model_label || place.name)}</h2>
+            <season-switch></season-switch>
             <button type="button" class="icon-button dialog-close" autofocus aria-label="Закрыть 3D-просмотр">${icon('xmark')}</button></header>
         ${modelBlock(place, 520)}
     </div>`;
@@ -143,27 +112,54 @@ function openPlaceModelDialog(place, trigger, inlineWidget) {
     openModel(widget);
 }
 
-async function loadModelViewer() {
-    if (customElements.get('model-viewer')) return;
-    if (!modelViewerLibrary) {
-        const libraryUrl = new URL('vendor/model-viewer.min.js', document.baseURI);
-        libraryUrl.searchParams.set('v', '3.5.0');
-        libraryUrl.searchParams.set('attempt', String(modelViewerAttempts++));
-        modelViewerLibrary = import(libraryUrl.href)
-            .then(() => customElements.whenDefined('model-viewer'))
-            .then(() => { customElements.get('model-viewer').modelCacheSize = 1; })
-            .catch(error => { modelViewerLibrary = null; throw error; });
+function importModelViewer(file, attempt) {
+    const url = new URL('vendor/' + file, document.baseURI);
+    url.searchParams.set('v', '3.5.0');
+    url.searchParams.set('attempt', String(attempt));
+    return import(url.href);
+}
+
+async function initializeModelViewer() {
+    const attempt = modelViewerAttempts++;
+    let sharedRenderer = false;
+    if (!customElements.get('model-viewer') && HTMLScriptElement.supports?.('importmap')) {
+        try {
+            await importModelViewer('model-viewer-module.min.js', attempt);
+            sharedRenderer = Boolean(customElements.get('model-viewer'));
+        } catch (error) {
+            console.warn('Не загрузились модули для снежного шара. Подключаем базовый 3D-просмотр.', error);
+        }
     }
+    if (!customElements.get('model-viewer')) await importModelViewer('model-viewer.min.js', attempt);
+    const viewerClass = customElements.get('model-viewer');
+    if (!viewerClass) throw new Error('model-viewer did not register');
+    viewerClass.modelCacheSize = 0;
+    return sharedRenderer;
+}
+
+function loadModelViewer() {
+    modelViewerLibrary ??= initializeModelViewer()
+        .catch(error => { modelViewerLibrary = null; throw error; });
     return modelViewerLibrary;
+}
+
+function disposeModel(state) {
+    clearTimeout(state.timer);
+    state.controller.abort();
+    state.snow?.stop();
+    state.viewer?.remove();
+    if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
 }
 
 function releaseModel(widget) {
     const state = modelStates.get(widget);
-    if (state) { clearTimeout(state.timer); state.viewer?.remove(); modelStates.delete(widget); }
-    widget.classList.remove('is-loading', 'is-ready', 'is-error');
+    if (state) {
+        modelStates.delete(widget);
+        disposeModel(state);
+    }
+    widget.classList.remove('is-loading', 'is-ready', 'is-error', 'is-season-change');
     widget.removeAttribute('aria-busy');
-    const poster = widget.querySelector('.model-poster');
-    if (poster) poster.hidden = false;
+    if (widget.isConnected) updateModelPoster(widget);
     widget.querySelector('.model-toolbar').hidden = true;
     widget.querySelector('.model-status').hidden = true;
     const launch = widget.querySelector('.model-launch');
@@ -172,8 +168,10 @@ function releaseModel(widget) {
 }
 
 function showModelError(widget, state, message, retry = true) {
-    if (modelStates.get(widget) !== state) return;
-    clearTimeout(state.timer); state.failed = true; state.viewer?.remove(); state.viewer = null;
+    if (modelStates.get(widget) !== state || state.failed) return;
+    state.failed = true;
+    disposeModel(state);
+    state.viewer = null;
     widget.classList.remove('is-loading', 'is-ready'); widget.classList.add('is-error');
     widget.removeAttribute('aria-busy');
     const status = widget.querySelector('.model-status');
@@ -182,8 +180,7 @@ function showModelError(widget, state, message, retry = true) {
     launch.disabled = !retry; launch.hidden = false;
     launch.textContent = retry ? 'Повторить загрузку' : '3D недоступно';
     widget.querySelector('.model-toolbar').hidden = true;
-    const poster = widget.querySelector('.model-poster');
-    if (poster) poster.hidden = false;
+    updateModelPoster(widget);
 }
 
 function webGLAvailable() {
@@ -196,12 +193,34 @@ function webGLAvailable() {
     } catch { return false; }
 }
 
-async function openModel(widget) {
-    if (widget.classList.contains('is-loading')) return;
+function currentModelView(state) {
+    const { viewer, frame } = state;
+    if (!viewer || !frame?.radius || !frame.halfFovTangent) return state.view;
+    const { theta, phi, radius } = viewer.getCameraOrbit();
+    return {
+        theta, phi,
+        distanceRatio: radius / frame.radius,
+        fovRatio: halfFovTangent(viewer.getFieldOfView()) / frame.halfFovTangent,
+        yaw: viewer.turntableRotation,
+        autoRotate: viewer.autoRotate
+    };
+}
+
+function halfFovTangent(fovDegrees) {
+    return Math.tan(fovDegrees * Math.PI / 360);
+}
+
+async function openModel(widget, seasonChange = false) {
+    const source = modelSource(widget);
+    const settings = source.winter ? MODEL_SETTINGS.winter : MODEL_SETTINGS.regular;
+    const previous = modelStates.get(widget);
+    if (previous?.src === source.src && widget.classList.contains('is-loading')) return;
+    const view = previous && currentModelView(previous);
     if (activeModelWidget && activeModelWidget !== widget) releaseModel(activeModelWidget);
     releaseModel(widget);
+    widget.classList.toggle('is-season-change', seasonChange);
     activeModelWidget = widget;
-    const state = { viewer: null, timer: null, failed: false };
+    const state = { src: source.src, settings, view, controller: new AbortController() };
     modelStates.set(widget, state);
     const launch = widget.querySelector('.model-launch');
     const status = widget.querySelector('.model-status');
@@ -215,23 +234,29 @@ async function openModel(widget) {
         return;
     }
     try {
-        const [, studio] = await Promise.all([loadModelViewer(), loadStudioEnvironment()]);
+        // The GLBs are self-contained. Fetch them separately so leaving a view or
+        // changing season cancels the download while retaining the HTTP cache.
+        const download = fetch(state.src, { signal: state.controller.signal }).then(response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.blob();
+        });
+        const [sharedRenderer, model] = await Promise.all([loadModelViewer(), download]);
         if (!widget.isConnected || modelStates.get(widget) !== state || state.failed) return;
         const viewer = document.createElement('model-viewer');
         state.viewer = viewer;
         viewer.innerHTML = '<span slot="progress-bar"></span>';
-        viewer.setAttribute('alt', `3D-модель: ${widget.dataset.modelLabel}`);
+        viewer.setAttribute('alt', `3D-модель: ${widget.dataset.modelLabel}${source.winter ? ' зимой' : ''}`);
         viewer.setAttribute('camera-controls', '');
         viewer.setAttribute('disable-pan', '');
         if (widget.classList.contains('model-widget-inline')) viewer.setAttribute('disable-zoom', '');
-        viewer.setAttribute('camera-orbit', DEFAULT_MODEL_ORBIT);
+        viewer.setAttribute('camera-orbit', defaultModelOrbit(settings));
         viewer.setAttribute('min-camera-orbit', 'auto 10deg 30%');
-        viewer.setAttribute('max-camera-orbit', 'auto 85deg 250%');
-        viewer.setAttribute('field-of-view', '30deg');
-        viewer.setAttribute('environment-image', studio || 'neutral');
+        viewer.setAttribute('max-camera-orbit', `auto 85deg ${settings.maxDistance}%`);
+        viewer.setAttribute('field-of-view', `${DEFAULT_MODEL_FOV}deg`);
+        viewer.setAttribute('environment-image', new URL(GALLERY_ENVIRONMENT, document.baseURI).href);
         viewer.setAttribute('tone-mapping', 'neutral');
-        viewer.setAttribute('exposure', studio ? '1.04' : '.92');
-        viewer.setAttribute('shadow-intensity', '1.1');
+        viewer.setAttribute('exposure', String(settings.exposure));
+        viewer.setAttribute('shadow-intensity', '1.07');
         viewer.setAttribute('shadow-softness', '.68');
         viewer.setAttribute('touch-action', 'pan-y');
         viewer.setAttribute('interaction-prompt', 'none');
@@ -243,24 +268,46 @@ async function openModel(widget) {
         viewer.addEventListener('load', () => {
             if (modelStates.get(widget) !== state || state.viewer !== viewer || state.failed) return;
             clearTimeout(state.timer);
-            finishModelMaterials(viewer);
+            state.frame = {
+                radius: viewer.getCameraOrbit().radius,
+                halfFovTangent: halfFovTangent(viewer.getFieldOfView())
+            };
+            if (view) {
+                const fov = Math.atan(halfFovTangent(DEFAULT_MODEL_FOV) * view.fovRatio) * 360 / Math.PI;
+                viewer.cameraOrbit = `${view.theta}rad ${view.phi}rad ${settings.distance * view.distanceRatio}%`;
+                viewer.fieldOfView = `${fov}deg`;
+                viewer.resetTurntableRotation(view.yaw);
+                viewer.autoRotate = view.autoRotate;
+                viewer.jumpCameraToGoal();
+            }
             widget.classList.remove('is-loading'); widget.classList.add('is-ready');
             widget.removeAttribute('aria-busy');
             status.textContent = 'Модель загружена. Можно вращать и приближать.'; status.hidden = true;
             launch.hidden = true;
-            const poster = widget.querySelector('.model-poster');
-            if (poster) poster.hidden = true;
+            updateModelPoster(widget);
             widget.querySelector('.model-toolbar').hidden = false;
+            widget.querySelector('[data-model-action="shake"]').hidden = !source.winter || !sharedRenderer;
             const rotate = widget.querySelector('[data-model-action="rotate"]');
-            rotate.setAttribute('aria-pressed', 'false');
+            rotate.setAttribute('aria-pressed', String(viewer.autoRotate));
         }, { once: true });
         viewer.addEventListener('error', () => showModelError(widget, state, 'Не удалось открыть 3D-модель. Попробуйте ещё раз.'));
-        viewer.src = widget.dataset.modelSrc;
+        state.objectUrl = URL.createObjectURL(model);
+        viewer.src = state.objectUrl;
         widget.querySelector('.model-stage').append(viewer);
     } catch {
         showModelError(widget, state, 'Не удалось загрузить 3D-просмотр. Попробуйте ещё раз.');
     }
 }
+
+document.addEventListener('seasonchange', () => {
+    for (const widget of document.querySelectorAll('.model-widget')) {
+        if (widget === activeModelWidget && modelStates.get(widget)?.src !== modelSource(widget).src) {
+            openModel(widget, true);
+        } else {
+            updateModelPoster(widget);
+        }
+    }
+});
 
 document.addEventListener('click', event => {
     const button = event.target.closest('[data-model-action]');
@@ -268,20 +315,39 @@ document.addEventListener('click', event => {
     const widget = button.closest('.model-widget');
     if (!widget) return;
     if (button.dataset.modelAction === 'load') { openModel(widget); return; }
-    const viewer = modelStates.get(widget)?.viewer;
+    const state = modelStates.get(widget);
+    const viewer = state?.viewer;
     if (!viewer || !widget.classList.contains('is-ready')) return;
     if (button.dataset.modelAction === 'rotate') {
         viewer.autoRotate = !viewer.autoRotate;
         button.setAttribute('aria-pressed', String(viewer.autoRotate));
     } else if (button.dataset.modelAction === 'reset') {
+        state.snow?.stop();
         viewer.autoRotate = false;
-        viewer.cameraOrbit = DEFAULT_MODEL_ORBIT;
+        viewer.cameraOrbit = defaultModelOrbit(state.settings);
         viewer.cameraTarget = 'auto auto auto';
-        viewer.fieldOfView = '30deg';
+        viewer.fieldOfView = `${DEFAULT_MODEL_FOV}deg`;
         viewer.resetTurntableRotation(0);
         viewer.jumpCameraToGoal();
         const rotate = widget.querySelector('[data-model-action="rotate"]');
         rotate.setAttribute('aria-pressed', 'false');
+    } else if (button.dataset.modelAction === 'shake' && !button.hidden && modelSource(widget).winter) {
+        const glyph = button.querySelector('.icon');
+        glyph.getAnimations().find(animation => animation.id === 'shake-feedback')?.cancel();
+        if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+            glyph.animate([
+                { transform: 'none' },
+                { transform: 'translateX(-1px) rotate(-35deg) scale(1.13)', offset: .19 },
+                { transform: 'translateX(1px) rotate(23deg)', offset: .44 },
+                { transform: 'rotate(-11deg)', offset: .7 },
+                { transform: 'none' }
+            ], { id: 'shake-feedback', duration: 410, easing: 'ease-out' });
+        }
+        import('./model-snow.js').then(({ createModelSnow }) => {
+            if (state.controller.signal.aborted || !widget.isConnected || modelStates.get(widget) !== state) return;
+            state.snow ??= createModelSnow(viewer, widget);
+            state.snow.shake();
+        }).catch(console.error);
     }
 });
 

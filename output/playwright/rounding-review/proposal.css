@@ -1,0 +1,76 @@
+:root {
+  --radius-control: 10px;
+  --radius-control-inset: calc(var(--radius-control) - 1px);
+  --radius-media: 16px;
+  --radius-media-inset: calc(var(--radius-media) - 1px);
+  --radius-dialog: 20px;
+}
+
+:is(.button, .icon-button, .chip, .hero-snow-toggle, .model-launch, .model-toolbar button,
+  select, .home-route-trigger, .home-route-options, .home-walk-list button) {
+  border-radius: var(--radius-control);
+}
+.map-search input { border-radius: var(--radius-control); }
+.route-cover:focus-visible { border-radius: var(--radius-media); }
+
+:is(.media, .home-walk-image, .home-city-spread img, .model-stage,
+  .home-map-spread, .leaflet-popup-content-wrapper) {
+  border-radius: var(--radius-media);
+}
+:is(.side-card .media, .stop-body .media) { border-radius: var(--radius-control); }
+.model-dialog { border-radius: var(--radius-dialog); }
+.model-dialog .model-toolbar { width: 100%; }
+.model-dialog .model-shake { margin-inline-start: auto; }
+
+.sign-link {
+  position: relative;
+  border-bottom-color: transparent;
+  border-radius: var(--radius-control);
+}
+.sign-link::after {
+  content: "";
+  position: absolute;
+  inset: auto 59px 0 0;
+  border-bottom: 1px solid currentColor;
+}
+.sign-link .icon { border-radius: var(--radius-control); }
+.home-route-options { overflow: auto; }
+.home-map-frame {
+  border-radius: var(--radius-media-inset) 0 0 var(--radius-media-inset);
+  overflow: clip;
+}
+.leaflet-container .map-popup .leaflet-popup-content-wrapper { overflow: clip; }
+
+:is(.map-view-switch, .home-map-frame .map-buttons, .leaflet-container .leaflet-control-zoom) {
+  border-radius: var(--radius-control);
+}
+.map-view-switch .view-split {
+  border-radius: var(--radius-control-inset) 0 0 var(--radius-control-inset);
+}
+.map-view-switch .view-map {
+  border-radius: 0 var(--radius-control-inset) var(--radius-control-inset) 0;
+}
+:is(.home-map-frame .map-buttons .icon-button, .leaflet-container .leaflet-control-zoom a,
+  .leaflet-container .leaflet-control-zoom button) {
+  border-radius: 0;
+}
+:is(.home-map-frame .map-buttons .icon-button, .leaflet-container .leaflet-control-zoom a):first-child {
+  border-radius: var(--radius-control-inset) var(--radius-control-inset) 0 0;
+}
+:is(.home-map-frame .map-buttons .icon-button, .leaflet-container .leaflet-control-zoom button):last-child {
+  border-radius: 0 0 var(--radius-control-inset) var(--radius-control-inset);
+}
+
+@media (max-width: 760px) {
+  .map-view-switch .view-map {
+    border-radius: var(--radius-control-inset) 0 0 var(--radius-control-inset);
+  }
+  .map-view-switch .view-list {
+    border-radius: 0 var(--radius-control-inset) var(--radius-control-inset) 0;
+  }
+  .home-map-frame { border-radius: 0; }
+}
+
+@media (max-width: 460px) {
+  .route-card .media { border-radius: var(--radius-control); }
+}

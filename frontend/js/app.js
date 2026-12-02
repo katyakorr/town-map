@@ -99,6 +99,47 @@ function routeCard(route) {
     </article>`;
 }
 
+function bindRouteSnow(grid) {
+    const motion = matchMedia('(any-hover: hover) and (prefers-reduced-motion: no-preference)');
+    const photoSelector = '.route-cover .media.has-img';
+    let emission;
+
+    grid.addEventListener('pointerover', event => {
+        const photo = event.target.closest(photoSelector);
+        if (!photo || photo.contains(event.relatedTarget) || event.pointerType === 'touch') return;
+        clearTimeout(emission);
+
+        function drop() {
+            if (!photo.isConnected || !photo.matches(':hover') || document.hidden
+                || !motion.matches || document.documentElement.dataset.season !== 'winter') return;
+
+            const depth = Math.random();
+            const flake = document.createElement('div');
+            flake.className = 'route-snow-flake';
+            flake.setAttribute('aria-hidden', 'true');
+            flake.innerHTML = icon('season-snow');
+            flake.style.left = `${8 + Math.random() * 81}%`;
+            flake.style.opacity = .52 + depth * .29;
+            flake.style.setProperty('--flake-size', `${6 + depth * 4}px`);
+            flake.style.setProperty('--flake-angle', `${Math.random() * 60}deg`);
+            flake.style.setProperty('--flake-sway', `${Math.random() * 14 - 7}px`);
+            flake.style.setProperty('--flake-drift', `${Math.random() * 26 - 13}px`);
+            flake.style.setProperty('--flake-duration', `${(photo.clientHeight + 15) / (22 + depth * 12)}s`);
+            flake.addEventListener('animationend', () => flake.remove(), { once: true });
+            flake.addEventListener('animationcancel', () => flake.remove(), { once: true });
+            photo.append(flake);
+            emission = setTimeout(drop, 230 + Math.random() * 200);
+        }
+
+        drop();
+    });
+
+    grid.addEventListener('pointerout', event => {
+        const photo = event.target.closest(photoSelector);
+        if (photo && !photo.contains(event.relatedTarget)) clearTimeout(emission);
+    });
+}
+
 function uniq(list) {
     return [...new Set(list.filter(Boolean))];
 }
@@ -438,6 +479,7 @@ async function loadCatalogRoutes() {
             button.setAttribute('aria-pressed', String(selected));
         });
     };
+    bindRouteSnow(container);
     panel.onclick = event => {
         const button = event.target.closest('button');
         if (!button) return;
