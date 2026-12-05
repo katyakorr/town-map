@@ -39,6 +39,17 @@ function routeDescription(route) {
     return routeIntroductions.has(route?.name) ? esc(routeIntroductions.get(route.name)) : (route?.description || '');
 }
 
+const winterShortWalkId = 6;
+const winterVisitNotes = new Map([
+    [4, 'Рассмотрите вывеску Калачной и Пятницкие ворота с улицы. На экскурсию понадобится отдельное время.'],
+    [16, 'Согрейтесь в кофейне. Вход слева от музея, через Музей-Навигатор. Перед прогулкой проверьте часы работы.'],
+    [15, 'Завершите прогулку на Красногвардейской улице. Если захотите пообедать в бистро, заложите дополнительное время.']
+]);
+
+function routeVisitNote(route, point) {
+    return Number(route.id) === winterShortWalkId ? winterVisitNotes.get(Number(point.place_id)) || '' : '';
+}
+
 const factHeadings = new Map([
     ['Знакомство с местом', ''],
     ['История и особенности', 'История'],

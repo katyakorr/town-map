@@ -4,6 +4,8 @@ let placesLayer = null;
 let routeLayer = null;
 let activeRouteId = null;
 let activeRouteDetail = null;
+let selectedMapStop = null;
+let renderedMapHash = null;
 let currentMapTab = 'routes';
 const catalogFilters = { category: '', season: '', duration: '' };
 let mapSeason = '';
@@ -31,9 +33,39 @@ function placeImage(place) {
     return place && (place.image_url || place.photo_url || place.image || place.photo) || '';
 }
 
-// Заглушка изображения (или реальное фото)
-function media(label, height, src) {
-    const img = src ? `<img src="${esc(src)}" alt="${esc(label)}" loading="lazy" onerror="this.parentNode.classList.remove('has-img');this.remove()">` : '';
+const photoSizes = {
+    hero: '(max-width: 760px) calc(100vw - 34px), 58vw',
+    story: '(max-width: 760px) calc(100vw - 34px), 65vw',
+    catalog: '(max-width: 600px) max(81px, 26vw), (max-width: 880px) 160px, 20vw',
+    stop: '(max-width: 600px) 120px, max(130px, 15vw)',
+    mapList: '100px',
+    mapRoute: '(max-width: 760px) calc(100vw - 30px), clamp(250px, 22vw, 350px)',
+    mapPopup: '(max-width: 337px) calc(100vw - 47px), 290px'
+};
+
+function photoMarkup(src, alt, sizes, attributes = 'loading="lazy" decoding="async"') {
+    const img = `<img src="${esc(src)}" alt="${esc(alt)}" ${attributes} onerror="photoLoadError(this)"`;
+    const path = /^((?:\.\/|\/)?media\/photos\/)([^/?#]+)(?:[?#].*)?$/.exec(src);
+    const variants = path && typeof photoVariants !== 'undefined' && Object.hasOwn(photoVariants, path[2])
+        ? photoVariants[path[2]] : null;
+    if (!variants) return `${img}>`;
+
+    const sources = Object.entries(variants).map(([width, name]) => `${path[1]}${name} ${width}w`).join(', ');
+    return `${img} srcset="${esc(sources)}" sizes="${esc(sizes)}">`;
+}
+
+function photoLoadError(img) {
+    if (img.hasAttribute('srcset')) {
+        img.removeAttribute('srcset');
+        return;
+    }
+    img.closest('.media')?.classList.remove('has-img');
+    img.remove();
+}
+
+function media(label, height, src, sizes, priority = false) {
+    const loading = priority ? 'fetchpriority="high"' : 'loading="lazy"';
+    const img = src ? photoMarkup(src, label, sizes, `${loading} decoding="async"`) : '';
     return `<div class="media ${src ? 'has-img' : ''}" style="height:${height}px">${img}<span>${esc(label)}</span></div>`;
 }
 
@@ -43,6 +75,28 @@ function fmtDuration(min) {
     if (m < 60) return `${m} мин`;
     const h = Math.floor(m / 60), rest = m % 60;
     return rest ? `${h} ч ${rest} мин` : `${h} ч`;
+}
+
+const WALKING_SPEED_KMH = 4;
+
+function routeTimes(route) {
+    const distance = Number(route.length_km);
+    const stay = Number(route.total_minutes);
+    const walking = Number.isFinite(distance) && distance > 0
+        ? Math.max(1, Math.round(distance / WALKING_SPEED_KMH * 60)) : null;
+    const sightseeing = Number.isFinite(stay) && stay > 0 ? stay : null;
+    const total = walking !== null && sightseeing !== null ? walking + sightseeing : null;
+    return { walking, sightseeing, total };
+}
+
+function formatEstimatedTime(minutes) {
+    return minutes === null ? '—' : `≈ ${fmtDuration(minutes)}`;
+}
+
+function routeTimeSummary(route) {
+    const { sightseeing, total } = routeTimes(route);
+    if (total !== null) return `${formatEstimatedTime(total)} всего`;
+    return sightseeing === null ? '' : `${fmtDuration(sightseeing)} на осмотр`;
 }
 
 function fmtKm(km) {
@@ -72,28 +126,23 @@ function loadError(container, retry, error) {
     container.querySelector('button').onclick = retry;
 }
 
-function distanceM(a, b) {
-    const R = 6371000, rad = x => x * Math.PI / 180;
-    const dLat = rad(b.latitude - a.latitude), dLon = rad(b.longitude - a.longitude);
-    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(h));
-}
-
 function routeImage(route) {
     return route.image_url || '';
 }
 
 function routeCard(route) {
+    const time = routeTimeSummary(route);
     return `<article class="route-card">
-        <a class="route-cover" href="#route/${route.id}" tabindex="-1" aria-hidden="true">${media('', 170, routeImage(route))}</a>
+        <a class="route-cover" href="#route/${route.id}" tabindex="-1" aria-hidden="true">${media('', 170, routeImage(route), photoSizes.catalog)}</a>
         <div class="route-card-body">
             ${route.category ? `<p class="route-category">${esc(route.category)}</p>` : ''}
             <h2><a href="#route/${route.id}">${esc(route.name)}</a></h2>
             <p class="route-excerpt">${routeDescription(route)}</p>
             <div class="meta">
+                ${route.season === 'Зимний' ? `<span>${icon('season-snow')} Зима</span>` : ''}
                 ${route.length_km != null ? `<span>${icon('ruler')} ${fmtKm(route.length_km)}</span>` : ''}
                 ${route.points_count ? `<span>${icon('map-pin')} ${stopCount(route.points_count)}</span>` : ''}
-                ${route.total_minutes ? `<span>${icon('clock')} ${fmtDuration(route.total_minutes)} на осмотр</span>` : ''}
+                ${time ? `<span>${icon('clock')} ${time}</span>` : ''}
             </div>
         </div>
     </article>`;
@@ -156,15 +205,42 @@ function renderCatalog() {
             </aside>
             <div class="catalog-results">
                 <p class="filter-found" id="catalog-found" role="status"></p>
-                <div class="route-grid" id="catalog-routes"><p class="empty" role="status">Загружаем маршруты…</p></div>
+                <div class="route-grid" id="catalog-routes"></div>
             </div>
         </div>
     </div>`;
 }
 
 // ---------- 3. КАРТА ----------
-function renderMap() {
-    const view = narrowMap.matches ? 'map' : 'split';
+function routeMapHash(routeId, stopNumber) {
+    if (!routeId) return '#map';
+    return `#map?route=${routeId}${stopNumber ? `&stop=${stopNumber}` : ''}`;
+}
+
+function readMapLocation(hash) {
+    if (hash.split('?')[0] !== '#map') return null;
+    const params = new URLSearchParams(hash.slice('#map?'.length));
+    const route = params.get('route');
+    const stop = params.get('stop');
+    const routeId = /^[1-9]\d*$/.test(route) && Number(route) <= 2147483647 ? Number(route) : null;
+    const stopNumber = routeId && /^[1-9]\d*$/.test(stop) && Number.isSafeInteger(Number(stop)) ? Number(stop) : null;
+    return { routeId, stopNumber };
+}
+
+function saveMapLocation() {
+    const map = mapInstance;
+    if (!map || location.hash !== renderedMapHash) return;
+    const hash = routeMapHash(activeRouteId, selectedMapStop);
+    const center = map.getCenter();
+    const view = document.querySelector('.map-workspace').dataset.view;
+    const mapCamera = activeRouteId ? { center: [center.lat, center.lng], zoom: map.getZoom(), view } : null;
+    // Keep the map entry immediately before the detail page in browser history.
+    history.replaceState({ ...history.state, mapCamera }, '', hash);
+    renderedMapHash = hash;
+}
+
+function renderMap(savedView) {
+    const view = narrowMap.matches || savedView === 'map' ? 'map' : 'split';
     return `<div class="map-workspace" data-view="${view}">
         <header class="map-intro"><h1>Карта Коломны</h1>
             <div class="map-view-switch" role="group" aria-label="Вид карты">
@@ -189,7 +265,7 @@ function renderMap() {
                         <div class="side-status"><div id="map-found" role="status"></div><button type="button" class="text-link" id="map-filter-reset" onclick="resetMap()" hidden>Сбросить</button></div>
                     </div>
                 </div>
-                <div class="side-list" id="map-sidebar-list"><p class="empty" role="status">Загрузка…</p></div>
+                <div class="side-list" id="map-sidebar-list">${mapListSkeleton(currentMapTab === 'places')}</div>
             </aside>
             <div class="map-main"><div class="map-canvas">
                 <div id="map" aria-label="Места и маршруты на карте"></div>
@@ -210,6 +286,7 @@ function setMapView(view) {
     workspace.dataset.view = view;
     workspace.querySelectorAll('[data-map-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mapView === view)));
     if (view !== 'list') mapInstance?.invalidateSize({ pan: false });
+    if (activeRouteId && view !== 'list') saveMapLocation();
 }
 
 narrowMap.addEventListener('change', () => {
@@ -255,13 +332,13 @@ async function backToMapResults() {
 
 // ---------- 4. СТРАНИЦА МАРШРУТА ----------
 async function renderRoutePage(id) {
-    app.innerHTML = `<div class="wrap section"><h1>Загрузка маршрута...</h1></div>`;
+    app.innerHTML = detailSkeleton('route');
     const version = pageVersion;
     let route;
     try {
         route = await fetchRouteDetails(id);
     } catch (error) {
-        if (version === pageVersion) loadError(app.querySelector('.section'), () => renderRoutePage(id), error);
+        if (version === pageVersion) loadDetailError(app.firstElementChild, () => renderRoutePage(id), error);
         return;
     }
     if (version !== pageVersion || !document.body.matches('[data-page=route]') || window.location.hash.split('/')[1] !== String(id)) return;
@@ -269,31 +346,27 @@ async function renderRoutePage(id) {
 
     const points = route.points || [];
     const first = points[0], last = points[points.length - 1];
-
-    if (!route.length_km && points.length > 1) {
-        let m = 0;
-        if (points.every(coordinates)) {
-            for (let i = 1; i < points.length; i++) m += distanceM(points[i - 1], points[i]) * 1.2;
-            route.length_km = Math.round(m / 100) / 10;
-        }
-    }
+    const { walking, sightseeing, total } = routeTimes(route);
+    const shortWinterWalk = Number(route.id) === winterShortWalkId;
 
     const stopsHtml = points.length ? points.map((point, index) => {
         const place = point.place || {};
         const isPartner = place.is_partner === true || /партн/i.test(String(place.place_type || place.type_name || ''));
         const label = index === 0 ? 'Начало' : (index === points.length - 1 ? 'Финиш' : '');
 
-        const time = point.stay_minutes ? `${fmtDuration(point.stay_minutes)} на осмотр` : '';
+        const time = point.stay_minutes ? `${fmtDuration(point.stay_minutes)}${shortWinterWalk ? '' : ' на осмотр'}` : '';
+        const visitNote = routeVisitNote(route, point);
 
         return `
             <li class="stop">
                 <div class="stop-index" aria-hidden="true">${index + 1}</div>
                 <div class="stop-body">
-                    ${media(point.name, 145, placeImage(place))}
+                    ${media(point.name, 145, placeImage(place), photoSizes.stop)}
                     <div>
                         <div class="stop-time">${[label, point.arrival_time?.slice(0,5), time].filter(Boolean).map(esc).join(' · ')}</div>
                         ${isPartner ? '<span class="badge">Партнёр</span>' : ''}
                         <h3>${esc(point.name)}</h3>
+                        ${visitNote ? `<p class="stop-visit-note">${esc(visitNote)}</p>` : ''}
 
                         <div class="stop-actions"><a class="text-link" href="#place/${point.place_id}">${isPartner ? 'О месте и предложении' : 'О месте'}</a>
                             ${place.model_3d ? `<a class="text-link" href="#place/${point.place_id}/3d">${icon('cube')} 3D-модель</a>` : ''}</div>
@@ -318,19 +391,22 @@ async function renderRoutePage(id) {
                 <div class="lead rich-text">${routeDescription(route)}</div>
 
                 <div class="facts">
-                    <div><span class="value">${fmtDuration(route.total_minutes)}</span><span class="label">На осмотр</span></div>
                     <div><span class="value">${fmtKm(route.length_km)}</span><span class="label">Расстояние</span></div>
+                    <div><span class="value">${formatEstimatedTime(walking)}</span><span class="label">Пешком</span></div>
+                    <div><span class="value">${fmtDuration(sightseeing)}</span><span class="label">${shortWinterWalk ? 'На остановках' : 'На осмотр'}</span></div>
+                    <div><span class="value">${formatEstimatedTime(total)}</span><span class="label">Всего</span></div>
                     <div><span class="value">${points.length}</span><span class="label">Остановок</span></div>
-                    <div><span class="value">${esc(route.category || route.season || '—')}</span><span class="label">Тема</span></div>
+                    <div><span class="value route-theme">${esc(route.category || route.season || '—')}</span><span class="label">Тема</span></div>
                 </div>
+                ${walking !== null ? `<p class="route-time-note">Пешее время оценено для темпа ${WALKING_SPEED_KMH} км/ч. ${shortWinterWalk ? 'Около 20 минут в тепле и 20 минут на улице. Время примерное.' : total !== null ? 'Итог включает переходы и осмотр без дополнительных пауз.' : ''}</p>` : ''}
 
                 <div class="route-actions" role="group" aria-label="Начать прогулку">
-                    <a class="button dark" href="#map" onclick="selectMapTab('routes');pendingRouteId=${Number(route.id)}">${icon('map')} Маршрут на карте</a>
+                    <a class="button dark" href="${routeMapHash(route.id)}">${icon('map')} Маршрут на карте</a>
                     ${yandexUrl ? `<a class="button" href="${yandexUrl}" target="_blank" rel="noopener">${icon('arrow-up-right')} Яндекс Карты</a>` : ''}
-
+                    ${points.length ? `<button class="text-link" type="button" data-walk-card title="Скачать карточку прогулки">${icon('download')} Взять с собой</button>` : ''}
                 </div>
             </div>
-            ${media(route.name, 360, routeImage(route))}
+            ${media(route.name, 360, routeImage(route), photoSizes.hero, true)}
         </section>
 
         <div class="itinerary">
@@ -339,21 +415,24 @@ async function renderRoutePage(id) {
                 <div><span class="field-label">Финиш</span><strong>${esc(last.name)}</strong></div>
             </div></aside>` : ''}
             <section class="itinerary-stops"><h2>Остановки маршрута</h2>
+                ${points.some(point => point.arrival_time) ? '<p class="itinerary-note">Время прибытия указано для примера.</p>' : ''}
                 ${stopsHtml ? `<ol class="itinerary-list" role="list">${stopsHtml}</ol>` : '<p class="empty">В этом маршруте пока нет остановок.</p>'}
             </section>
         </div>
     </div>`;
+    const cardButton = app.querySelector('[data-walk-card]');
+    if (cardButton) cardButton.onclick = () => downloadWalkCard(route, cardButton);
 }
 
 // ---------- 5. СТРАНИЦА МЕСТА ----------
 async function renderPlacePage(id, modelOnly = false) {
-    app.innerHTML = `<div class="wrap section"><h1>Загрузка…</h1></div>`;
+    app.innerHTML = detailSkeleton('place');
     const version = pageVersion;
     let place;
     try {
         place = await fetchPlaceDetails(id);
     } catch (error) {
-        if (version === pageVersion) loadError(app.querySelector('.section'), () => renderPlacePage(id, modelOnly), error);
+        if (version === pageVersion) loadDetailError(app.firstElementChild, () => renderPlacePage(id, modelOnly), error);
         return;
     }
     if (version !== pageVersion || !document.body.matches('[data-page=place]') || window.location.hash.split('/')[1] !== String(id)) return;
@@ -380,12 +459,12 @@ async function renderPlacePage(id, modelOnly = false) {
                     ${place.model_3d ? `<button class="text-link" type="button" data-model-jump>${icon('cube')} К 3D-модели</button>` : ''}
                 </div>
             </div>
-            ${media(place.name, 360, placeImage(place))}
+            ${media(place.name, 360, placeImage(place), photoSizes.hero, true)}
         </section>
         ${hasStory || place.model_3d ? `<div class="place-body">
             ${hasStory ? `<section class="place-article" aria-labelledby="place-story-title">
                 <h2 id="place-story-title">О месте</h2>
-                ${place.image_2_url ? `<div class="place-photo">${media(place.name + ' — другой ракурс', 340, place.image_2_url)}</div>` : ''}
+                ${place.image_2_url ? `<div class="place-photo">${media(place.name + ' — другой ракурс', 340, place.image_2_url, photoSizes.story)}</div>` : ''}
                 ${restOfText.trim() ? `<div class="rich-text">${restOfText}</div>` : ''}
                 ${place.facts ? `<div class="rich-text place-story">${placeFacts(place.facts)}</div>` : ''}
             </section>` : ''}
@@ -430,11 +509,14 @@ async function loadHotelWelcome() {
     }
 }
 
+const catalogDurationLimits = { hour: [0, 60], short: [0, 180], long: [180, Infinity] };
+
 function matchesCatalogFilters(route) {
+    const { total } = routeTimes(route);
+    const range = catalogDurationLimits[catalogFilters.duration];
     return (!catalogFilters.category || route.category === catalogFilters.category)
         && (!catalogFilters.season || route.season === catalogFilters.season)
-        && (!catalogFilters.duration || (route.total_minutes > 0 &&
-            (catalogFilters.duration === 'short' ? route.total_minutes < 120 : route.total_minutes >= 120)));
+        && (!range || (total !== null && total >= range[0] && total < range[1]));
 }
 
 async function loadCatalogRoutes() {
@@ -445,7 +527,8 @@ async function loadCatalogRoutes() {
         const open = panel.classList.toggle('open');
         event.currentTarget.setAttribute('aria-expanded', String(open));
     };
-    container.innerHTML = '<p class="empty" role="status">Загрузка…</p>';
+    container.innerHTML = catalogSkeleton();
+    panel.innerHTML = catalogFilterSkeleton();
     found.textContent = '';
     let routes;
     try {
@@ -453,6 +536,7 @@ async function loadCatalogRoutes() {
     } catch (error) {
         if (container.isConnected) {
             found.textContent = '';
+            panel.replaceChildren();
             loadError(container, loadCatalogRoutes, error);
         }
         return;
@@ -462,7 +546,7 @@ async function loadCatalogRoutes() {
     const groups = [
         ['category', 'Категория', uniq(routes.map(r => r.category)).map(value => [value, value])],
         ['season', 'Сезон', uniq(routes.map(r => r.season)).map(value => [value, seasonLabels[value] || value])],
-        ['duration', 'Время на осмотр', [['short', 'До 2 часов'], ['long', 'От 2 часов']]]
+        ['duration', 'Время прогулки', [['hour', 'До 1 часа'], ['short', 'До 3 часов'], ['long', 'От 3 часов']]]
     ];
     panel.innerHTML = groups.map(([key, label, options]) => options.length
         ? `<div class="catalog-filter-group" role="group" aria-label="${label}"><span>${label}</span><div>${options.map(([value, name]) =>
@@ -492,8 +576,6 @@ async function loadCatalogRoutes() {
 }
 
 // ---------- ЛОГИКА КАРТЫ ----------
-let pendingRouteId = null;
-
 function selectMapTab(tab) {
     mapQueries[currentMapTab] = mapQuery;
     currentMapTab = tab;
@@ -531,14 +613,14 @@ function popupHtml(place, number) {
     const photo = placeImage(place);
     const type = place.type_name || place.place_type;
     return `<article class="map-place-popup">
-        ${photo ? `<div class="popup-photo">${media('', 106, photo)}</div>` : ''}
+        ${photo ? `<div class="popup-photo">${media('', 106, photo, photoSizes.mapPopup)}</div>` : ''}
         <div class="popup-copy">
             <div class="popup-heading">${number ? `<span class="stop-index" aria-label="Остановка ${number}">${number}</span>` : ''}
                 <h2 class="popup-title">${name}</h2></div>
             ${type || place.address ? `<p class="popup-address">${[type, place.address].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
         </div>
         <div class="popup-actions">
-            <a class="button dark" href="#place/${place.id}">О месте</a>
+            <a class="button dark" href="#place/${place.id}" data-map-place-link>О месте</a>
             ${place.model_3d ? `<a class="text-link" href="#place/${place.id}/3d" data-map-model="${place.id}">${icon('cube')} Смотреть в 3D</a>` : ''}
         </div>
     </article>`;
@@ -553,9 +635,10 @@ function setRouteNote(text) {
     if (note) { note.textContent = text; note.hidden = !text; }
 }
 
-function clearActiveRoute() {
+function clearActiveRoute({ keepLocation = false } = {}) {
     activeRouteId = null;
     activeRouteDetail = null;
+    selectedMapStop = null;
     routeRequest++;
     setRouteNote('');
     if (routeLayer && mapInstance) { mapInstance.removeLayer(routeLayer); routeLayer = null; }
@@ -563,16 +646,19 @@ function clearActiveRoute() {
     document.getElementById('map-context').hidden = true;
     document.getElementById('map-browse').hidden = false;
     if (placesLayer && mapInstance && !mapInstance.hasLayer(placesLayer)) placesLayer.addTo(mapInstance);
+    if (!keepLocation) saveMapLocation();
 }
 
 function mapTiles() {
     return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 });
 }
 
-async function initMap() {
+async function initMap(selection, camera, returningFromPlace) {
     // A delayed zoom update can move a marker back into a cluster while its popup opens.
     const map = L.map('map', { zoomControl: false, scrollWheelZoom: true, zoomAnimation: false }).setView([55.104, 38.765], 15);
     mapInstance = map;
+    const initialRequest = routeRequest;
+    map.on('moveend', () => { if (map === mapInstance && activeRouteId) saveMapLocation(); });
     const notice = document.getElementById('map-tile-error');
     let failedTiles = 0;
     mapTiles().on('loading', () => { failedTiles = 0; }).on('tileerror', () => {
@@ -597,7 +683,9 @@ async function initMap() {
     if (map !== mapInstance) return;
     await loadMapSidebar();
     if (map !== mapInstance) return;
-    if (pendingRouteId) { const id = pendingRouteId; pendingRouteId = null; await showRouteOnMap(id); }
+    if (selection.routeId && initialRequest === routeRequest) {
+        await showRouteOnMap(selection.routeId, { stopNumber: selection.stopNumber, camera, returningFromPlace });
+    }
     if (map !== mapInstance) return;
     if (pendingPlaceId) {
         const id = pendingPlaceId; pendingPlaceId = null;
@@ -631,22 +719,35 @@ function placeMarker(place, pair, number) {
         ? hotelIcon(place.name) : pinIcon(place.name, number);
     const id = Number(place.id);
     const marker = L.marker(pair, { icon: markerIcon, title: place.name, alt: place.name, placeId: id, stopNumber: number });
+    let content;
     return marker.bindPopup(() => {
-        marker.getPopup().options.maxHeight = Math.max(110, Math.min(310, mapInstance.getSize().y - 74));
-        return popupHtml(place, number);
-    }, { className: 'map-popup', minWidth: 0, maxWidth: 290,
-        autoPanPaddingTopLeft: [16, 20], autoPanPaddingBottomRight: [16, 22] })
+        const size = mapInstance.getSize();
+        const options = marker.getPopup().options;
+        options.maxHeight = Math.max(110, Math.min(310, size.y - 74));
+        options.autoPanPaddingBottomRight = [narrowMap.matches ? 22 : 70, 22];
+        if (!content) {
+            const template = document.createElement('template');
+            template.innerHTML = popupHtml(place, number);
+            content = template.content.firstElementChild;
+        }
+        return content;
+    }, { className: 'map-popup', minWidth: 0, maxWidth: 290, autoPanPaddingTopLeft: [16, 20] })
         .on('popupopen', event => {
             mapPopupPlaceId = id;
+            selectedMapStop = number ?? null;
             event.target.getElement()?.classList.add('is-focused');
             const close = event.popup.getElement().querySelector('.leaflet-popup-close-button');
             close.setAttribute('aria-label', 'Закрыть карточку места');
             close.innerHTML = icon('xmark');
+            if (number) event.popup.getElement().querySelector('[data-map-place-link]').onclick = saveMapLocation;
             updateMapPlaceSelection(number);
+            if (activeRouteId) saveMapLocation();
         }).on('popupclose', event => {
             mapPopupPlaceId = null;
+            selectedMapStop = null;
             event.target.getElement()?.classList.remove('is-focused');
             updateMapPlaceSelection();
+            if (activeRouteId) saveMapLocation();
         });
 }
 
@@ -692,10 +793,18 @@ function locatePlace(place) {
     openMapMarker(marker);
 }
 
-function openMapMarker(marker) {
+function openMapMarker(marker, { autoPan = true, focus = '.leaflet-popup-close-button' } = {}) {
     if (!marker) return;
+    const popup = marker.getPopup();
+    popup.options.autoPan = autoPan;
     marker.openPopup();
-    marker.getPopup()?.getElement()?.querySelector('.leaflet-popup-close-button')?.focus({ preventScroll: true });
+    popup.options.autoPan = true;
+    const previousFocus = document.activeElement;
+    if (focus) requestAnimationFrame(() => {
+        if (popup.isOpen() && document.activeElement === previousFocus) {
+            popup.getElement()?.querySelector(focus)?.focus({ preventScroll: true });
+        }
+    });
 }
 
 const walkCache = new Map();
@@ -738,18 +847,19 @@ async function getWalkPath(latlngs) {
 
 function mapRouteMeta(route) {
     return [route.length_km != null && fmtKm(route.length_km), route.points_count != null && stopCount(route.points_count),
-        route.total_minutes > 0 && `${fmtDuration(route.total_minutes)} на осмотр`].filter(Boolean).join(' · ');
+        routeTimeSummary(route)].filter(Boolean).join(' · ');
 }
 
 function renderSelectedRoute(detail) {
     const list = document.getElementById('map-sidebar-list');
     const hadFocus = list.contains(document.activeElement);
+    const meta = mapRouteMeta({ ...detail, points_count: detail.points.length });
     document.getElementById('map-browse').hidden = true;
     list.innerHTML = `<article class="map-route-index">
         <button class="text-link map-back" type="button" onclick="backToMapResults()">${icon('arrow-right')} Все маршруты</button>
-        ${media('', 132, routeImage(detail))}
+        ${media('', 132, routeImage(detail), photoSizes.mapRoute)}
         <h2>${esc(detail.name)}</h2>
-        <p class="map-index-meta">${mapRouteMeta({ ...detail, points_count: detail.points.length })}</p>
+        <p class="map-index-meta">${meta}</p>
         <div class="map-index-actions"><a class="text-link" href="#route/${detail.id}">О маршруте</a>
             ${hotelOrigin ? `<button type="button" class="text-link map-hotel-link">${icon('map-pin')} От гостиницы</button>` : ''}</div>
         <h3>Остановки</h3>
@@ -766,7 +876,7 @@ function renderSelectedRoute(detail) {
     const context = document.getElementById('map-context');
     context.hidden = false;
     document.getElementById('map-crumb').textContent = detail.name;
-    document.getElementById('map-context-meta').textContent = stopCount(detail.points.length);
+    document.getElementById('map-context-meta').textContent = meta;
     const button = document.getElementById('hotel-route-button');
     button.hidden = !hotelOrigin;
     button.onclick = () => showHotelRoute(detail.points[0]);
@@ -774,7 +884,7 @@ function renderSelectedRoute(detail) {
     if (sidebarHotel) sidebarHotel.onclick = button.onclick;
 }
 
-async function showRouteOnMap(routeId) {
+async function showRouteOnMap(routeId, { stopNumber, camera, returningFromPlace } = {}) {
     const map = mapInstance;
     const request = ++routeRequest;
     let detail;
@@ -784,12 +894,16 @@ async function showRouteOnMap(routeId) {
         if (map && map === mapInstance && request === routeRequest) {
             const notice = document.getElementById('map-route-note');
             notice.hidden = false;
-            loadError(notice, () => showRouteOnMap(routeId), error);
+            loadError(notice, () => showRouteOnMap(routeId, { stopNumber, camera, returningFromPlace }), error);
         }
         return;
     }
     if (!map || map !== mapInstance || request !== routeRequest) return;
-    if (!detail?.points?.length) {
+    if (!detail) {
+        setRouteNote('Маршрут не найден. Выберите другой маршрут в списке.');
+        return;
+    }
+    if (!detail.points?.length) {
         setRouteNote('В этом маршруте пока нет остановок.');
         return;
     }
@@ -799,9 +913,7 @@ async function showRouteOnMap(routeId) {
         return;
     }
     revealMap();
-    clearActiveRoute();
-    activeRouteId = routeId;
-    activeRouteDetail = detail;
+    clearActiveRoute({ keepLocation: true });
     if (placesLayer) map.removeLayer(placesLayer);
     if (focusedPlace) { map.removeLayer(focusedPlace); focusedPlace = null; }
     const currentLayer = L.layerGroup().addTo(map);
@@ -816,12 +928,19 @@ async function showRouteOnMap(routeId) {
     }
     const line = L.polyline(latlngs, { color: '#772826', weight: 4, dashArray: '7, 8',
         opacity: .9, className: 'walking-route' }).addTo(currentLayer);
-    detail.points.forEach((p, i) => {
-        placeMarker({ ...p.place, id: p.place_id, name: p.name }, latlngs[i], i + 1).addTo(currentLayer);
-    });
+    const markers = detail.points.map((p, i) =>
+        placeMarker({ ...p.place, id: p.place_id, name: p.name }, latlngs[i], i + 1).addTo(currentLayer));
     map.invalidateSize();
-    map.fitBounds(latlngs, { padding: [55, 55], maxZoom: 16, animate: false });
+    if (camera) map.setView(camera.center, camera.zoom, { animate: false });
+    else map.fitBounds(latlngs, { padding: [55, 55], maxZoom: 16, animate: false });
+    const initialCenter = map.getCenter();
+    const initialZoom = map.getZoom();
+    activeRouteId = routeId;
+    activeRouteDetail = detail;
     renderSelectedRoute(detail);
+    const stop = stopNumber ? markers[stopNumber - 1] : null;
+    if (stop) openMapMarker(stop, { autoPan: !camera, focus: returningFromPlace ? '[data-map-place-link]' : null });
+    saveMapLocation();
     setRouteNote('Строим пешеходный путь…');
     const path = await getWalkPath(latlngs);
     if (routeLayer !== currentLayer || map !== mapInstance) return;
@@ -833,10 +952,14 @@ async function showRouteOnMap(routeId) {
             stroke.animate([{ strokeDasharray: length + 'px', strokeDashoffset: length + 'px' },
                 { strokeDasharray: length + 'px', strokeDashoffset: '0px' }], { duration: 460, easing: 'ease-out' });
         }
-        if (!hotelLayer && !mapPopupPlaceId) map.fitBounds(L.latLngBounds(path), { padding: [45, 45], maxZoom: 16, animate: false });
+        if (!camera && !hotelLayer && !mapPopupPlaceId && map.getZoom() === initialZoom && map.getCenter().equals(initialCenter)) {
+            map.fitBounds(L.latLngBounds(path), { padding: [45, 45], maxZoom: 16, animate: false });
+        }
     }
-    if (!hotelLayer) setRouteNote(path ? ''
-        : 'Показана схема остановок. Пеший путь доступен в Яндекс Картах на странице маршрута.');
+    if (!hotelLayer) setRouteNote([
+        stopNumber && !stop ? 'Остановка не найдена в этом маршруте.' : '',
+        path ? '' : 'Показана схема остановок. Пеший путь доступен в Яндекс Картах на странице маршрута.'
+    ].filter(Boolean).join(' '));
 }
 
 async function showHotelRoute(firstStop) {
@@ -888,7 +1011,10 @@ async function loadMapSidebar() {
     toggle.onclick = () => setMapFiltersOpen(filters.hidden);
     search.oninput = event => { mapQuery = event.target.value; };
     found.textContent = '';
-    listContainer.innerHTML = '<p class="empty" role="status">Загрузка…</p>';
+    reset.hidden = true;
+    filters.replaceChildren();
+    toggle.classList.toggle('has-filter', Boolean(selected));
+    listContainer.innerHTML = mapListSkeleton(isPlaces);
     let items;
     try {
         items = isPlaces ? await fetchPlaces() : await fetchRoutes();
@@ -914,7 +1040,7 @@ async function loadMapSidebar() {
         listContainer.innerHTML = list.length ? list.map(item => {
             const id = Number(item.id);
             return `<article class="side-card" ${isPlaces ? 'data-place' : 'data-route'}="${id}">
-                ${media('', 76, isPlaces ? placeImage(item) : routeImage(item))}
+                ${media('', 76, isPlaces ? placeImage(item) : routeImage(item), photoSizes.mapList)}
                 <div><h3><a href="#${isPlaces ? 'place' : 'route'}/${id}">${esc(item.name)}</a></h3>
                     <p>${isPlaces ? esc(keyOf(item) || 'Место') : mapRouteMeta(item)}</p>
                     <div class="side-actions">
@@ -961,16 +1087,24 @@ function router() {
         applyHomeHash(hash);
         return;
     }
+    const mapLocation = readMapLocation(hash);
+    const returningFromPlace = document.body.dataset.page === 'place';
+    const camera = mapLocation?.routeId ? history.state?.mapCamera : null;
     pageVersion++;
     routeRequest++; sidebarRequest++;
     destroyHome();
     stopWatchingInlineModel();
     mapResizeObserver?.disconnect(); mapResizeObserver = null;
     if (mapInstance) {
-        mapInstance.remove(); mapInstance = null; placesLayer = null; routeLayer = null; activeRouteId = null;
-        activeRouteDetail = null; focusedPlace = null; hotelOrigin = null; hotelLayer = null; mapPlaces = [];
+        const previousMap = mapInstance;
+        mapInstance = null;
+        previousMap.remove();
+        placesLayer = null; routeLayer = null; activeRouteId = null;
+        activeRouteDetail = null; selectedMapStop = null; mapPopupPlaceId = null;
+        focusedPlace = null; hotelOrigin = null; hotelLayer = null; mapPlaces = [];
     }
-    const page = hash.startsWith('#place/') ? 'place' : hash.startsWith('#route/') ? 'route' : hash === '#map' ? 'map' : hash === '#catalog' ? 'catalog' : 'home';
+    renderedMapHash = mapLocation ? hash : null;
+    const page = hash.startsWith('#place/') ? 'place' : hash.startsWith('#route/') ? 'route' : mapLocation ? 'map' : hash === '#catalog' ? 'catalog' : 'home';
     document.body.dataset.page = page;
     document.body.classList.toggle('is-map', page === 'map');
 
@@ -982,11 +1116,13 @@ function router() {
         setActiveNav('catalog');
         renderRoutePage(hash.split('/')[1]);
         window.scrollTo({ top: 0, behavior: 'instant' });
-    } else if (hash === '#map') {
+    } else if (mapLocation) {
         setActiveNav('map');
-        app.innerHTML = renderMap();
-        if (typeof L !== 'undefined' && L.markerClusterGroup) initMap();
+        if (mapLocation.routeId) selectMapTab('routes');
+        app.innerHTML = renderMap(camera?.view);
+        if (typeof L !== 'undefined' && L.markerClusterGroup) initMap(mapLocation, camera, returningFromPlace);
         else {
+            document.getElementById('map-sidebar-list').replaceChildren();
             const notice = document.getElementById('map-data-error');
             notice.hidden = false;
             loadError(notice, () => location.reload());

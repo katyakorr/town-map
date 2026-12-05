@@ -100,16 +100,18 @@ season-switch:not(:defined) { display: none; }
 .winter-photo-credit { display: none; }
 [data-season="winter"] .winter-photo-credit { display: revert; }
 
-.brand-frost {
+.brand-emblem { position: relative; flex: none; }
+.brand-emblem::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("../media/decoration/brand-snow.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
   opacity: 0;
-  clip-path: inset(0 0 0 100%);
+  clip-path: inset(0 100% 0 0);
   transition: clip-path .48s cubic-bezier(.23, .65, .33, 1), opacity .3s ease;
 }
-[data-season="winter"] .brand-frost {
-  opacity: 1;
-  clip-path: inset(0);
-  transition-delay: .12s;
-}
+[data-season="winter"] .brand-emblem::after { opacity: 1; clip-path: inset(0); }
 
 :root {
   --frost-paper: #eff3f2;
@@ -191,12 +193,6 @@ season-switch:not(:defined) { display: none; }
 
 @media (max-width: 660px) {
   .compare-nav::before { --header-wash-y: 28px; }
-}
-.trail-mark .brand-frost {
-  position: absolute;
-  inset: 1px 0 auto;
-  width: 100%;
-  z-index: 1;
 }
 [data-season="winter"] .season-track {
   background: #e4eced;
@@ -444,14 +440,14 @@ season-switch:not(:defined) { display: none; }
   .home-cover-photo picture[data-cover-season="winter"] img { object-position: 43% 18%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .compare-nav::before, .compare-nav, .brand-frost { transition: none !important; }
-  .home-cover h1::after, .place-detail .breadcrumb::after, .footer::before {
+  .compare-nav::before, .compare-nav { transition: none !important; }
+  .brand-emblem::after, .home-cover h1::after, .place-detail .breadcrumb::after, .footer::before {
     transition: none !important;
   }
 }
 @media (forced-colors: active) {
   .compare-nav::before { display: none; }
-  .header-snow, .brand-frost, .footer::before, .model-shake::before, .hero-snow-toggle::before { display: none; }
+  .header-snow, .brand-emblem::after, .footer::before, .model-shake::before, .hero-snow-toggle::before { display: none; }
   .home-cover h1::after, .place-detail .breadcrumb::after { display: none; }
   [data-season="winter"] .season-thumb { color: HighlightText; }
 }

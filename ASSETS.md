@@ -17,10 +17,12 @@
 
 Для материалов проекта сведения об авторстве и лицензии отсутствуют в исходниках.
 
+Для фотографий мест и маршрутов, а также разворотов на главной, браузер выбирает файл по ширине блока и плотности экрана. В перечень входят уменьшенные WebP и оригиналы, если большое фото в WebP почти не даёт экономии. При добавлении или замене снимка в существующем наборе обновите файлы в `frontend/media/photos/variants/` и перечень размеров командой `python3 scripts/generate-photo-variants.py` (нужен Pillow с поддержкой WebP).
+
 ## Картография и шрифты
 
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Подложка главной страницы — локальная векторная выборка из [OSM API](https://api.openstreetmap.org/api/0.6/map?bbox=38.744,55.098,38.781,55.114) с полными контурами русла по OSM-отношениям 1759378 и 2853722. JSON доступен на странице источников.
-- `frontend/data/walks.json` содержит пути пяти прогулок, полученные через [OpenStreetMap Routing Service](https://routing.openstreetmap.de/) по координатам остановок проекта. Длины и суммарное время остановок взяты из каталога.
+- `frontend/data/walks.json` содержит пять пешеходных линий, полученных через [OpenStreetMap Routing Service](https://routing.openstreetmap.de/) по координатам остановок проекта. «На морозе и в тепле» использует линию «Вкуса Коломны», поскольку остановки совпадают. Длины в PostgreSQL и `frontend/data/guide.json` округлены до 10 м по этим линиям. При обновлении геометрии нужно сверить оба значения. После восстановления `kolomnabackup.sql` примените SQL-файлы из `backend/migrations/` по порядку дат. Карточка «Взять с собой» использует ту же линию, что и карта сайта.
 - Локальные кириллические WOFF-поднаборы [Golos Text](https://github.com/googlefonts/golos-text) и [Lora](https://github.com/cyrealtype/Lora-Cyrillic) и их лицензии находятся в `frontend/fonts/`. Поднабор Lora переименован в Guide Serif по условиям OFL.
 - Лицензия Iconoir хранится рядом со спрайтом в `frontend/media/icons/`.
 

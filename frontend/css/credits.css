@@ -19,19 +19,22 @@ h1, h2, h3, figure, p { margin: 0; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 ul, ol { padding: 0; margin: 0; list-style: none; }
-.brand { display: inline-flex; justify-self: start; align-items: center; gap: 12px; font-size: 16px; font-weight: 700; line-height: 1.03; text-decoration: none; }
-.trail-mark { display: inline-block; flex: 0 0 auto; position: relative; width: 34px; height: 26px; }
-.trail-mark::before, .trail-mark::after { content: ""; position: absolute; inset: 3px auto 3px 0; width: 18px; background: currentColor; clip-path: polygon(0 0, 40% 0, 100% 50%, 40% 100%, 0 100%, 60% 50%); }
-.trail-mark::after { left: 13px; }
+.brand { display: inline-flex; justify-self: start; align-items: center; gap: 9px; font: 620 17px/.99 "Guide Serif", Georgia, serif; text-decoration: none; }
+.brand-mark { display: block; width: 40px; height: auto; }
 
 .compare { --paper: #f5f3ed; --ink: #24231f; --rule: #a4a096; --gutter: clamp(18px, 5vw, 90px); }
 .compare main { padding: clamp(36px, 6vw, 90px) var(--gutter); }
 .compare-nav { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--rule); min-height: 65px; padding: 9px var(--gutter); }
-.compare-nav > a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+.compare-nav > a { display: inline-flex; align-items: center; min-height: 44px; }
+.compare-nav .credits-return { font-size: 14px; }
 @media (max-width: 660px) {
   .compare-nav { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding-block: 4px; }
   .compare-nav season-switch { grid-area: 1 / 2; }
   .compare-nav .credits-return { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .brand { gap: 6px; font-size: 15px; }
+  .brand-mark { width: 34px; }
 }
 .compare h1 { font: 500 clamp(54px, 8.5vw, 128px)/.93 "Guide Serif", Georgia, serif; letter-spacing: -.075em; margin-bottom: clamp(28px, 4vw, 64px); }
 .credits h2 { margin-block: 30px 12px; font: 500 35px/1.15 "Guide Serif", Georgia, serif; }

@@ -1,0 +1,47 @@
+.skeleton {
+  --skeleton-fill: color-mix(in srgb, var(--accent) 17%, var(--paper));
+  --skeleton-photo: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  pointer-events: none;
+}
+[data-season="winter"] .skeleton {
+  --skeleton-fill: color-mix(in srgb, var(--accent) 15%, color-mix(in srgb, var(--frost-line) 20%, var(--paper)));
+  --skeleton-photo: color-mix(in srgb, var(--accent) 9%, color-mix(in srgb, var(--frost-line) 15%, var(--paper)));
+}
+.home-walks .skeleton {
+  --skeleton-fill: color-mix(in srgb, var(--walk-ink) 24%, #722926);
+  --skeleton-photo: color-mix(in srgb, var(--walk-ink) 12%, #722926);
+}
+.skeleton-bar, .skeleton-dot { display: block; background: var(--skeleton-fill); }
+.skeleton-bar { inline-size: var(--bar-width); max-inline-size: 100%; block-size: 12px; border-radius: 2px; }
+.skeleton-tile { background: var(--skeleton-photo); }
+.skeleton-dot { width: 27px; height: 27px; flex: 0 0 27px; border-radius: 50%; }
+.skeleton-stack { display: grid; align-content: center; gap: 8px; min-width: 0; }
+.skeleton-small { block-size: 9px; }
+.skeleton-subheading { block-size: 17px; }
+.skeleton-heading { block-size: clamp(20px, 2.45vw, 36px); }
+.skeleton-title { block-size: clamp(32px, 4.3vw, 70px); margin-block: 4px; }
+.skeleton-route-title-extra { display: none; }
+.skeleton-control { block-size: 38px; border-radius: var(--control-radius); }
+.skeleton-detail-copy .route-actions .skeleton-control { block-size: 44px; }
+.skeleton-detail-lead { margin-top: 20px; }
+.skeleton-detail-address { margin-block: 22px 16px; }
+.skeleton-time-note { margin: -7px 0 15px; }
+.skeleton .detail-hero .facts > div { min-height: 60px; }
+.skeleton .breadcrumb { min-height: 58px; }
+.skeleton .route-card { min-height: 120px; }
+.skeleton-walk-caption { padding-top: 12px; }
+.skeleton-walk-choice { min-height: 78px; padding: 0 10px 0 37px; border-bottom: 1px solid var(--walk-rule); }
+.skeleton-walk-choice:first-child { border-top: 1px solid var(--walk-rule); }
+.skeleton-map-stop { display: flex; align-items: center; gap: 9px; min-height: 46px; }
+
+@media (max-width: 600px) {
+  .skeleton .route-card { min-height: 0; }
+  .skeleton-route-title-extra { display: block; }
+}
+@media (max-width: 460px) {
+  .skeleton-walk-choice { min-height: 69px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { animation: skeleton-pulse 1.65s ease-in-out 2; }
+  @keyframes skeleton-pulse { 50% { opacity: .7; } }
+}
