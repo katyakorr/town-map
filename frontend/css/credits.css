@@ -1,13 +1,13 @@
 @font-face {
   font-family: Golos;
-  src: url("../fonts/golos.woff") format("woff");
+  src: url("../fonts/golos.woff2") format("woff2"), url("../fonts/golos.woff") format("woff");
   font-style: normal;
   font-weight: 400 900;
   font-display: swap;
 }
 @font-face {
   font-family: "Guide Serif";
-  src: url("../fonts/guide-serif.woff") format("woff");
+  src: url("../fonts/guide-serif.woff2") format("woff2"), url("../fonts/guide-serif.woff") format("woff");
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;

@@ -388,8 +388,23 @@ function renderMap(savedView) {
                 </div>
                 <div class="map-messages"><p id="map-tile-error" role="status" hidden></p><div id="map-data-error" hidden></div></div>
                 <div class="map-route-note" id="map-route-note" role="status" hidden></div>
-            </div></div>
-        </section></div>`;
+            </div>
+            <div class="map-stop-dock" id="map-stop-dock" role="group" aria-label="Остановки маршрута" hidden>
+                <button class="icon-button map-stop-prev" type="button" aria-label="Предыдущая остановка" disabled>${icon('arrow-right')}</button>
+                <button class="map-stop-open" type="button" aria-haspopup="dialog" aria-controls="map-stop-sheet">
+                    <span>${icon('list')} Остановки</span>
+                    <span id="map-stop-position" aria-live="polite"></span>
+                </button>
+                <button class="icon-button map-stop-next" type="button" aria-label="Следующая остановка">${icon('arrow-right')}</button>
+            </div>
+            </div>
+        </section>
+        <dialog class="map-stop-sheet" id="map-stop-sheet" aria-labelledby="map-stop-sheet-title">
+            <header><div><h2 id="map-stop-sheet-title">Остановки</h2><p id="map-stop-sheet-route"></p></div>
+                <button class="icon-button map-stop-close" type="button" aria-label="Закрыть список остановок" autofocus>${icon('xmark')}</button></header>
+            <div class="map-stop-sheet-list"></div>
+        </dialog>
+    </div>`;
 }
 
 function setMapView(view) {
@@ -402,6 +417,7 @@ function setMapView(view) {
 }
 
 narrowMap.addEventListener('change', () => {
+    if (!narrowMap.matches) document.getElementById('map-stop-sheet')?.close();
     const view = document.querySelector('.map-workspace')?.dataset.view;
     if (view && view !== 'map') setMapView(narrowMap.matches ? 'map' : 'split');
 });
@@ -820,6 +836,8 @@ function clearActiveRoute({ keepLocation = false } = {}) {
     setRouteNote('');
     if (routeLayer && mapInstance) { mapInstance.removeLayer(routeLayer); routeLayer = null; }
     hotelLayer = null;
+    document.getElementById('map-stop-sheet').close();
+    document.getElementById('map-stop-dock').hidden = true;
     document.getElementById('map-context').hidden = true;
     document.getElementById('map-browse').hidden = false;
     if (placesLayer && mapInstance && !mapInstance.hasLayer(placesLayer)) placesLayer.addTo(mapInstance);
@@ -830,9 +848,65 @@ function mapTiles() {
     return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 });
 }
 
+const mapAssets = new Map();
+
+function loadMapAsset(path) {
+    if (!mapAssets.has(path)) {
+        const request = new Promise((resolve, reject) => {
+            const stylesheet = path.endsWith('.css');
+            const element = document.createElement(stylesheet ? 'link' : 'script');
+            element.onload = resolve;
+            element.onerror = () => {
+                element.remove();
+                reject(new Error('Не удалось загрузить карту'));
+            };
+            if (stylesheet) {
+                element.rel = 'stylesheet';
+                element.href = path;
+                document.head.prepend(element);
+            } else {
+                element.src = path;
+                document.head.append(element);
+            }
+        }).catch(error => {
+            mapAssets.delete(path);
+            throw error;
+        });
+        mapAssets.set(path, request);
+    }
+    return mapAssets.get(path);
+}
+
+function loadLeaflet() {
+    return Promise.all([
+        loadMapAsset('vendor/leaflet/leaflet.css'),
+        loadMapAsset('vendor/leaflet/leaflet.js')
+    ]);
+}
+
+async function startFullMap(workspace, selection, camera, returningFromPlace) {
+    const notice = workspace.querySelector('#map-data-error');
+    notice.hidden = true;
+    try {
+        await Promise.all([
+            loadLeaflet().then(() => loadMapAsset('vendor/leaflet.markercluster/leaflet.markercluster.js')),
+            loadMapAsset('vendor/leaflet.markercluster/MarkerCluster.css'),
+            loadMapAsset('vendor/leaflet.markercluster/MarkerCluster.Default.css')
+        ]);
+    } catch (error) {
+        if (!workspace.isConnected) return;
+        workspace.querySelector('#map-sidebar-list').replaceChildren();
+        notice.hidden = false;
+        loadError(notice, () => startFullMap(workspace, selection, camera, returningFromPlace), error);
+        return;
+    }
+    if (workspace.isConnected) initMap(selection, camera, returningFromPlace);
+}
+
 async function initMap(selection, camera, returningFromPlace) {
     // A delayed zoom update can move a marker back into a cluster while its popup opens.
     const map = L.map('map', { zoomControl: false, scrollWheelZoom: true, zoomAnimation: false }).setView([55.104, 38.765], 15);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com/" title="A JavaScript library for interactive maps">Leaflet</a>');
     mapInstance = map;
     mapPlacesRequest = undefined;
     const initialRequest = routeRequest;
@@ -923,31 +997,31 @@ function placeMarker(place, pair, number) {
     }, { className: 'map-popup', minWidth: 0, maxWidth: 290, autoPanPaddingTopLeft: [16, 20] })
         .on('popupopen', event => {
             mapPopupPlaceId = id;
-            selectedMapStop = number ?? null;
+            if (number) selectedMapStop = number;
             event.target.getElement()?.classList.add('is-focused');
             const close = event.popup.getElement().querySelector('.leaflet-popup-close-button');
             close.setAttribute('aria-label', 'Закрыть карточку места');
             close.innerHTML = icon('xmark');
             if (number) event.popup.getElement().querySelector('[data-map-place-link]').onclick = saveMapLocation;
-            updateMapPlaceSelection(number);
+            updateMapPlaceSelection();
             if (activeRouteId) saveMapLocation();
         }).on('popupclose', event => {
             mapPopupPlaceId = null;
-            selectedMapStop = null;
             event.target.getElement()?.classList.remove('is-focused');
             updateMapPlaceSelection();
             if (activeRouteId) saveMapLocation();
         });
 }
 
-function updateMapPlaceSelection(number) {
+function updateMapPlaceSelection() {
     document.querySelectorAll('.side-card[data-place]').forEach(card => {
         card.classList.toggle('active', card.dataset.place === String(mapPopupPlaceId));
     });
     document.querySelectorAll('[data-map-stop]').forEach(button => {
-        if (button.dataset.mapStop === String(number)) button.setAttribute('aria-current', 'location');
+        if (button.dataset.mapStop === String(selectedMapStop)) button.setAttribute('aria-current', 'location');
         else button.removeAttribute('aria-current');
     });
+    updateMapStopDock();
 }
 
 function drawAllPlacesOnMap(visiblePlaces = mapPlaces, fit = true) {
@@ -994,6 +1068,65 @@ function openMapMarker(marker, { autoPan = true, focus = '.leaflet-popup-close-b
             popup.getElement()?.querySelector(focus)?.focus({ preventScroll: true });
         }
     });
+}
+
+function showMapStop(number, options) {
+    const marker = routeLayer?.getLayers().find(layer => layer.options.stopNumber === number);
+    if (!marker) return;
+    revealMap();
+    openMapMarker(marker, options);
+}
+
+function mapStopList(points) {
+    return `<ol class="map-stop-list">${points.map((point, index) => `<li>
+        <button type="button" data-map-stop="${index + 1}"><span class="stop-index" aria-hidden="true">${index + 1}</span><span>${esc(point.name)}</span>${icon('map-pin')}</button></li>`).join('')}</ol>`;
+}
+
+function updateMapStopDock() {
+    if (!activeRouteDetail) return;
+    const points = activeRouteDetail.points;
+    const dock = document.getElementById('map-stop-dock');
+    const current = selectedMapStop ?? 0;
+    const position = current ? `${current} из ${points.length} · ${points[current - 1].name}` : stopCount(points.length);
+    const status = document.getElementById('map-stop-position');
+    if (status.textContent !== position) status.textContent = position;
+    const previous = dock.querySelector('.map-stop-prev');
+    const next = dock.querySelector('.map-stop-next');
+    const disablePrevious = current <= 1;
+    const disableNext = current >= points.length;
+    if ((disablePrevious && document.activeElement === previous) || (disableNext && document.activeElement === next)) {
+        dock.querySelector('.map-stop-open').focus({ preventScroll: true });
+    }
+    previous.disabled = disablePrevious;
+    next.disabled = disableNext;
+}
+
+function renderMapStopDock(detail) {
+    const dock = document.getElementById('map-stop-dock');
+    const sheet = document.getElementById('map-stop-sheet');
+    const list = sheet.querySelector('.map-stop-sheet-list');
+    sheet.querySelector('#map-stop-sheet-route').textContent = detail.name;
+    list.innerHTML = mapStopList(detail.points);
+    sheet.querySelector('.map-stop-close').onclick = () => sheet.close();
+    sheet.onclick = event => {
+        if (event.target !== sheet) return;
+        const { left, right, top, bottom } = sheet.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) sheet.close();
+    };
+    list.onclick = event => {
+        const stop = event.target.closest('[data-map-stop]');
+        if (!stop) return;
+        sheet.close();
+        showMapStop(Number(stop.dataset.mapStop));
+    };
+    dock.querySelector('.map-stop-open').onclick = () => {
+        sheet.showModal();
+        list.querySelector('[aria-current]')?.focus();
+    };
+    dock.querySelector('.map-stop-prev').onclick = () => showMapStop(selectedMapStop - 1, { focus: null });
+    dock.querySelector('.map-stop-next').onclick = () => showMapStop((selectedMapStop ?? 0) + 1, { focus: null });
+    dock.hidden = false;
+    updateMapStopDock();
 }
 
 const walkCache = new Map();
@@ -1049,15 +1182,11 @@ function renderSelectedRoute(detail) {
         <div class="map-index-actions"><a class="text-link" href="#route/${detail.id}">О маршруте</a>
             ${hotelOrigin ? `<button type="button" class="text-link map-hotel-link">${icon('map-pin')} От гостиницы</button>` : ''}</div>
         <h3>Остановки</h3>
-        <ol class="map-stop-list">${detail.points.map((point, index) => `<li>
-            <button type="button" data-map-stop="${index + 1}"><span class="stop-index" aria-hidden="true">${index + 1}</span><span>${esc(point.name)}</span>${icon('map-pin')}</button></li>`).join('')}</ol>
+        ${mapStopList(detail.points)}
     </article>`;
     list.scrollTop = 0;
-    list.querySelectorAll('[data-map-stop]').forEach(button => button.onclick = () => {
-        revealMap();
-        const marker = routeLayer?.getLayers().find(layer => layer.options?.stopNumber === Number(button.dataset.mapStop));
-        openMapMarker(marker);
-    });
+    list.querySelectorAll('[data-map-stop]').forEach(button => button.onclick = () => showMapStop(Number(button.dataset.mapStop)));
+    renderMapStopDock(detail);
     if (hadFocus && !narrowMap.matches) list.querySelector('.map-back').focus({ preventScroll: true });
     const context = document.getElementById('map-context');
     context.hidden = false;
@@ -1116,14 +1245,14 @@ async function showRouteOnMap(routeId, { stopNumber, camera, returningFromPlace 
         opacity: .9, className: 'walking-route' }).addTo(currentLayer);
     const markers = detail.points.map((p, i) =>
         placeMarker({ ...p.place, id: p.place_id, name: p.name }, latlngs[i], i + 1).addTo(currentLayer));
+    activeRouteId = routeId;
+    activeRouteDetail = detail;
+    renderSelectedRoute(detail);
     map.invalidateSize();
     if (camera) map.setView(camera.center, camera.zoom, { animate: false });
     else map.fitBounds(latlngs, { padding: [55, 55], maxZoom: 16, animate: false });
     const initialCenter = map.getCenter();
     const initialZoom = map.getZoom();
-    activeRouteId = routeId;
-    activeRouteDetail = detail;
-    renderSelectedRoute(detail);
     const stop = stopNumber ? markers[stopNumber - 1] : null;
     if (stop) openMapMarker(stop, { autoPan: !camera, focus: returningFromPlace ? '[data-map-place-link]' : null });
     saveMapLocation();
@@ -1331,13 +1460,7 @@ function router() {
         setActiveNav('map');
         if (mapLocation.routeId) selectMapTab('routes');
         app.innerHTML = renderMap(camera?.view);
-        if (typeof L !== 'undefined' && L.markerClusterGroup) initMap(mapLocation, camera, returningFromPlace);
-        else {
-            document.getElementById('map-sidebar-list').replaceChildren();
-            const notice = document.getElementById('map-data-error');
-            notice.hidden = false;
-            loadError(notice, () => location.reload());
-        }
+        startFullMap(app.firstElementChild, mapLocation, camera, returningFromPlace);
         window.scrollTo({ top: 0, behavior: 'instant' });
     } else if (hash === '#catalog') {
         setActiveNav('catalog');

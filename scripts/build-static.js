@@ -1,6 +1,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
+const { transform } = require('esbuild');
 const { assets } = require('../backend/models');
 const { hotelQr, qrPath } = require('../backend/hotel-qr');
 const { placeData, routeData } = require('../backend/site-data');
@@ -79,6 +81,25 @@ async function buildSnapshot() {
     }
 }
 
+async function writeBundle(index, pattern, loader, destination) {
+    const files = [...index.matchAll(pattern)].map(match => match[1]);
+    if (!files.length) throw new Error(`В index.html нет файлов для сборки ${loader}`);
+    const sources = await Promise.all(files.map(file => read(path.join(frontend, file))));
+    const { code } = await transform(sources.join(loader === 'js' ? '\n;\n' : '\n'), {
+        loader, charset: 'utf8', minifySyntax: true, minifyWhitespace: true
+    });
+    const version = createHash('sha256').update(code).digest('hex').slice(0, 12);
+    const file = `${loader}/guide.${version}.${loader}`;
+    await fs.writeFile(path.join(destination, file), code);
+    const tag = loader === 'js' ? `<script src="${file}" defer></script>` : `<link rel="stylesheet" href="${file}">`;
+    let first = true;
+    return index.replace(pattern, () => {
+        if (!first) return '';
+        first = false;
+        return tag;
+    });
+}
+
 async function writeSite(snapshot, destination) {
     const copy = async (file, name) => {
         const target = path.join(destination, name);
@@ -98,13 +119,17 @@ async function writeSite(snapshot, destination) {
             await copy(file, relativeAsset(src).split('?')[0]);
         }
     }
-    const index = await read(path.join(frontend, 'index.html'));
-    const apiScript = '  <script src="js/api.js"></script>';
-    if (!index.includes(apiScript)) throw new Error('В index.html не найден скрипт API');
-    await fs.writeFile(path.join(destination, 'index.html'), index.replace(apiScript,
-        '  <script src="js/site-config.js"></script>\n  <script src="js/api.js"></script>'
-    ));
-    await fs.writeFile(path.join(destination, 'js/site-config.js'), 'window.SITE_CONFIG = { dataMode: "static" };\n');
+    let index = await read(path.join(frontend, 'index.html'));
+    const bootScript = '<script src="js/season.js"></script>';
+    if (!index.includes(bootScript)) throw new Error('В index.html не найден скрипт сезонного оформления');
+    const season = await read(path.join(frontend, 'js/season.js'));
+    const boot = await transform(`window.SITE_CONFIG = { dataMode: "static" };\n${season}`, {
+        loader: 'js', charset: 'utf8', minifySyntax: true, minifyWhitespace: true
+    });
+    index = index.replace(bootScript, () => `<script>${boot.code}</script>`);
+    index = await writeBundle(index, /<link rel="stylesheet" href="(css\/[^"]+)">/g, 'css', destination);
+    index = await writeBundle(index, /<script src="((?:js|data)\/[^"]+)"><\/script>/g, 'js', destination);
+    await fs.writeFile(path.join(destination, 'index.html'), index);
     await fs.writeFile(path.join(destination, 'data/site.json'), JSON.stringify(snapshot));
     await fs.mkdir(path.dirname(path.join(destination, qrPath)), { recursive: true });
     await fs.writeFile(path.join(destination, qrPath), hotelQr());

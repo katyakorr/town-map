@@ -1,3 +1,11 @@
+const coverSizes = '100vw';
+const coverSources = Object.fromEntries([
+    ['regular', 'kremlin-1820', [480, 800, 960, 1440, 1820]],
+    ['winter', 'kremlin-winter-1440', [480, 800, 960, 1440]]
+].map(([season, image, widths]) => [
+    season, widths.map(width => `media/photos/variants/${image}-${width}.avif ${width}w`).join(', ')
+]));
+
 (() => {
     const storageKey = 'kolomna.season';
     const root = document.documentElement;
@@ -15,6 +23,24 @@
     }
 
     root.dataset.season = readSeason();
+    const hash = location.hash;
+    if (!hash || hash === '#home') {
+        const cover = document.createElement('link');
+        cover.rel = 'preload';
+        cover.as = 'image';
+        cover.type = 'image/avif';
+        cover.imageSrcset = coverSources[root.dataset.season];
+        cover.imageSizes = coverSizes;
+        cover.fetchPriority = 'high';
+        document.head.append(cover);
+    } else if (window.SITE_CONFIG?.dataMode === 'static' && /^#(?:catalog$|map(?:\?|$)|(?:route|place)\/)/.test(hash)) {
+        const data = document.createElement('link');
+        data.rel = 'preload';
+        data.as = 'fetch';
+        data.crossOrigin = 'anonymous';
+        data.href = 'data/site.json';
+        document.head.append(data);
+    }
     window.addEventListener('storage', event => {
         if (event.storageArea === localStorage && (event.key === storageKey || event.key === null)) {
             applySeason(readSeason());

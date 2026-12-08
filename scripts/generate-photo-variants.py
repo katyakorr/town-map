@@ -13,9 +13,14 @@ PHOTOS = FRONTEND / 'media' / 'photos'
 OUTPUT = PHOTOS / 'variants'
 HOME_PHOTOS = {'pastila-room.webp', 'posad.webp', 'pyatnitskie-gates.webp'}
 QUALITIES = {160: 81, 320: 84, 640: 87, 960: 89, 1440: 91, 1920: 91}
+WINTER_QUALITIES = {160: 77, 320: 78, 640: 78, 800: 79, 960: 80, 1280: 83}
+COVERS = {
+    'kremlin-1820': (480, 800, 960, 1440, 1820),
+    'kremlin-winter-1440': (480, 800, 960, 1440),
+}
 
 
-def build_variants(photo, targets, preserve_largest=False):
+def build_variants(photo, targets, preserve_largest=False, qualities=QUALITIES):
     with Image.open(photo) as source:
         image = ImageOps.exif_transpose(source)
         width, height = image.size
@@ -29,7 +34,7 @@ def build_variants(photo, targets, preserve_largest=False):
 
             scaled = image.resize((size, round(height * size / width)), Image.Resampling.LANCZOS)
             encoded = BytesIO()
-            scaled.save(encoded, format='WEBP', quality=QUALITIES[target], method=6, icc_profile=profile)
+            scaled.save(encoded, format='WEBP', quality=qualities[target], method=6, icc_profile=profile)
             if encoded.tell() >= original_size * .9:
                 variants[width] = photo.name
                 break
@@ -45,8 +50,19 @@ def build_variants(photo, targets, preserve_largest=False):
         return variants
 
 
+def build_covers():
+    for name, widths in COVERS.items():
+        with Image.open(PHOTOS / f'{name}.webp') as source:
+            cover = ImageOps.exif_transpose(source)
+            for width in widths:
+                scaled = cover.resize((width, round(cover.height * width / cover.width)), Image.Resampling.LANCZOS)
+                scaled.save(OUTPUT / f'{name}-{width}.avif', quality=48 if width < 1000 else 50,
+                            speed=6, icc_profile=cover.info.get('icc_profile', b''))
+
+
 def main():
     OUTPUT.mkdir(exist_ok=True)
+    build_covers()
     manifest = {}
     for photo in sorted(PHOTOS.iterdir()):
         if re.fullmatch(r'(?:mesto\d+_1|marshrut\d+)\.jpe?g', photo.name):
@@ -56,7 +72,8 @@ def main():
         elif photo.name in HOME_PHOTOS:
             manifest[photo.name] = build_variants(photo, (320, 640, 960), preserve_largest=True)
         elif re.fullmatch(r'route-\d+-winter\.webp', photo.name):
-            manifest[photo.name] = build_variants(photo, (160, 320, 640, 960), preserve_largest=True)
+            manifest[photo.name] = build_variants(photo, WINTER_QUALITIES, preserve_largest=True,
+                                                  qualities=WINTER_QUALITIES)
 
     data = ',\n'.join(f'  {json.dumps(name)}: {json.dumps(variants)}' for name, variants in manifest.items())
     (FRONTEND / 'data' / 'photo-variants.js').write_text(

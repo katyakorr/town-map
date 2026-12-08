@@ -5,7 +5,9 @@ function homeCoverPicture(season) {
     const winter = season === 'winter';
     const small = winter ? 'kremlin-winter-720.webp' : 'kremlin-900.webp';
     const large = winter ? 'kremlin-winter-1440.webp' : 'kremlin-1820.webp';
-    return `<picture data-cover-season="${season}"><source media="(max-width: 720px)" srcset="${homePhotos}${small}">
+    return `<picture data-cover-season="${season}">
+        <source type="image/avif" srcset="${coverSources[season]}" sizes="${coverSizes}">
+        <source media="(max-width: 720px)" srcset="${homePhotos}${small}">
         <img width="1820" height="1365" src="${homePhotos}${large}" alt="Маринкина башня и кирпичная стена Коломенского кремля" fetchpriority="high"></picture>`;
 }
 
@@ -86,6 +88,7 @@ function destroyHome() {
     homeSession.coverEvents.abort();
     homeSession.stopSnow?.();
     homeSession.observer?.disconnect();
+    homeSession.walkPhotoObserver?.disconnect();
     homeSession.pickerEvents?.abort();
     homeSession.resize?.disconnect();
     homeSession.map?.remove();
@@ -259,6 +262,13 @@ async function loadHomeRoutes(state) {
           </div>`;
         state.walkPreview = preview;
         state.walkActions = preview.querySelector('#home-walk-actions');
+        state.walkPhotoObserver = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            state.walkPhotoObserver.disconnect();
+            state.walkPhotoObserver = null;
+            loadHomeWalkPhoto(state, state.route, false);
+        }, { rootMargin: '220px' });
+        state.walkPhotoObserver.observe(preview.querySelector('.home-walk-image'));
         narrowMap.addEventListener('change', () => positionHomeWalkActions(state), { signal: state.pickerEvents.signal });
         document.addEventListener('seasonchange', () => {
             if (state.route && !preview.querySelector('.home-walk-image img')) loadHomeWalkPhoto(state, state.route);
@@ -400,6 +410,7 @@ function selectHomeRoute(state, route, animate = false) {
 }
 
 async function loadHomeWalkPhoto(state, route, animate = true) {
+    if (state.walkPhotoObserver) return;
     const request = {};
     state.walkPhotoRequest = request;
     const isCurrent = () => state === homeSession && request === state.walkPhotoRequest;
@@ -453,7 +464,16 @@ function loadGuideBasemap() {
 }
 
 async function initHomeMap(state, element) {
-    if (state !== homeSession || !window.L) return;
+    if (state !== homeSession) return;
+    const basemap = loadGuideBasemap().catch(() => null);
+    try {
+        await loadLeaflet();
+    } catch (error) {
+        if (state === homeSession) loadError(element, () => initHomeMap(state, element), error);
+        return;
+    }
+    if (state !== homeSession) return;
+    element.replaceChildren();
     const map = L.map(element, { zoomControl: false, scrollWheelZoom: false, preferCanvas: true,
         minZoom: 14, maxZoom: 17, zoomSnap: .5, zoomDelta: .5 }).setView([55.104, 38.764], 15);
     state.map = map;
@@ -482,13 +502,10 @@ async function initHomeMap(state, element) {
         state.markers[index]?.openPopup();
     };
     drawHomeRoute(state);
-    try {
-        const base = await loadGuideBasemap();
-        if (state !== homeSession) return;
-        drawHomeGeography(map, base);
-    } catch {
-        if (state === homeSession) mapTiles().addTo(map);
-    }
+    const base = await basemap;
+    if (state !== homeSession) return;
+    if (base) drawHomeGeography(map, base);
+    else mapTiles().addTo(map);
 }
 
 function drawHomeGeography(map, base) {
