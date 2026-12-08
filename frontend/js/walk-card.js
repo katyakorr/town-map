@@ -87,7 +87,7 @@ function walkCardHtml(route, path, stops, base) {
         const note = routeVisitNote(route, point);
         const time = [point.arrival_time?.slice(0, 5), point.stay_minutes && `${fmtDuration(point.stay_minutes)} на месте`].filter(Boolean).join(' · ');
         return `<li><div><h2>${esc(point.name)}</h2>
-            <p>${esc(point.place?.address || 'Адрес уточняется')}</p>
+            <p>${esc(placeAddress(point.place) || 'Адрес уточняется')}</p>
             ${note ? `<p>${esc(note)}</p>` : ''}</div>${time ? `<span class="time">${esc(time)}</span>` : ''}</li>`;
     }).join('');
 

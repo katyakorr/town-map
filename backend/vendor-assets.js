@@ -6,6 +6,7 @@ const three = path.dirname(require.resolve('three'));
 
 module.exports = {
   'three.module.min.js': path.join(three, 'three.module.min.js'),
+  'model-viewer.min.js': require.resolve('@google/model-viewer/dist/model-viewer.min.js'),
   'model-viewer-module.min.js': require.resolve('@google/model-viewer/dist/model-viewer-module.min.js'),
   'leaflet/leaflet.js': path.join(leaflet, 'leaflet.js'),
   'leaflet/leaflet.css': path.join(leaflet, 'leaflet.css'),

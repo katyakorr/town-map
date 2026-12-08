@@ -25,4 +25,10 @@ function queryValue(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
-module.exports = { hotel, numberOrNull, placeData, routeData, queryValue };
+function siteId(value) {
+  if (!/^[1-9]\d{0,9}$/.test(value)) return null;
+  const id = Number(value);
+  return id <= 2147483647 ? id : null;
+}
+
+module.exports = { hotel, numberOrNull, placeData, routeData, queryValue, siteId };

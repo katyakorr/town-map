@@ -1,0 +1,31 @@
+.route-postcard { margin-top: clamp(32px, 5vw, 72px); border-block: 1px solid var(--line); }
+.route-postcard > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 16px; cursor: pointer; list-style: none; }
+.route-postcard > summary::-webkit-details-marker { display: none; }
+.route-postcard > summary .icon { color: var(--accent); transition: transform .2s ease; }
+.route-postcard[open] > summary .icon { transform: rotate(180deg); }
+.route-postcard > summary h2 { font-size: clamp(26px, 3.8vw, 49px); }
+.postcard-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .39fr); gap: clamp(18px, 3.2vw, 48px); align-items: start; padding: 5px 0 25px; }
+.postcard-preview { position: relative; display: grid; min-width: 0; background: var(--tint); }
+.postcard-preview:has(canvas[hidden]) { aspect-ratio: 1200 / 820; }
+.postcard-preview canvas, .postcard-preview .postcard-loading { grid-area: 1 / 1; }
+.postcard-preview canvas { display: block; width: 100%; height: auto; box-shadow: 0 5px 16px rgba(62, 42, 34, .15); }
+.postcard-preview .postcard-outgoing { position: absolute; inset: 0; box-shadow: none; pointer-events: none; }
+.postcard-loading { display: grid; place-items: center; padding: 12px; color: var(--muted); text-align: center; }
+.postcard-settings { min-width: 0; }
+.postcard-settings fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.postcard-settings legend { padding: 0; font: 500 24px/1.1 var(--serif); }
+.postcard-instruction { margin: 5px 0 8px; color: var(--muted); font-size: 13px; }
+.postcard-stop { display: grid; grid-template-columns: 19px minmax(0, 1fr); align-items: start; gap: 9px; min-height: 44px; padding-block: 10px; border-top: 1px solid var(--soft-line); cursor: pointer; }
+.postcard-stop input { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--accent); }
+.postcard-actions { margin-top: 16px; flex-wrap: wrap; }
+.postcard-actions .text-link:disabled { opacity: .55; cursor: default; }
+.postcard-status { margin-top: 9px; font-size: 13px; color: var(--muted); }
+.postcard-status:empty { margin: 0; }
+
+@media (max-width: 760px) {
+  .postcard-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-postcard > summary .icon { transition: none; }
+}

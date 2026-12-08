@@ -14,6 +14,7 @@
 | `pyatnitskie-gates.webp` | `IMG_2901.HEIC`, материал проекта | Обложка прогулки «Кремль и Посад» |
 | `pastila-room.webp` | `mesto1_2.jpg`, материал проекта | Интерьер музея пастилы на главной |
 | `mesto*` и `marshrut*` | Материалы проекта | Фотографии достопримечательностей и маршрутов из каталога |
+| `route-1-winter.webp` — `route-7-winter.webp` | Зимние обработки обложек `marshrut1.jpg` — `marshrut5.jpg`, `mesto16_1.jpg` и `mesto8_2.jpg` с помощью ImageGen | Зимние фото в превью, на страницах маршрутов и в открытках |
 
 Для материалов проекта сведения об авторстве и лицензии отсутствуют в исходниках.
 
@@ -21,8 +22,8 @@
 
 ## Картография и шрифты
 
-- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Подложка главной страницы — локальная векторная выборка из [OSM API](https://api.openstreetmap.org/api/0.6/map?bbox=38.744,55.098,38.781,55.114) с полными контурами русла по OSM-отношениям 1759378 и 2853722. JSON доступен на странице источников.
-- `frontend/data/walks.json` содержит пять пешеходных линий, полученных через [OpenStreetMap Routing Service](https://routing.openstreetmap.de/) по координатам остановок проекта. «На морозе и в тепле» использует линию «Вкуса Коломны», поскольку остановки совпадают. Длины в PostgreSQL и `frontend/data/guide.json` округлены до 10 м по этим линиям. При обновлении геометрии нужно сверить оба значения. После восстановления `kolomnabackup.sql` примените SQL-файлы из `backend/migrations/` по порядку дат. Карточка «Взять с собой» использует ту же линию, что и карта сайта.
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Подложка главной страницы и открыток — локальная векторная выборка из [OSM API](https://api.openstreetmap.org/api/0.6/map?bbox=38.744,55.098,38.781,55.114) с полными контурами русла по OSM-отношениям 1759378 и 2853722. JSON доступен на странице источников.
+- `frontend/data/walks.json` содержит шесть пешеходных линий, полученных через [OpenStreetMap Routing Service](https://routing.openstreetmap.de/) по координатам остановок проекта. «На морозе и в тепле» использует линию «Вкуса Коломны», поскольку остановки совпадают. Длины в PostgreSQL и `frontend/data/guide.json` округлены до 10 м по этим линиям. При обновлении геометрии нужно сверить оба значения. После восстановления `kolomnabackup.sql` примените SQL-файлы из `backend/migrations/` по порядку дат. Карточка «Взять с собой» использует ту же линию, что и карта сайта.
 - Локальные кириллические WOFF-поднаборы [Golos Text](https://github.com/googlefonts/golos-text) и [Lora](https://github.com/cyrealtype/Lora-Cyrillic) и их лицензии находятся в `frontend/fonts/`. Поднабор Lora переименован в Guide Serif по условиям OFL.
 - Лицензия Iconoir хранится рядом со спрайтом в `frontend/media/icons/`.
 

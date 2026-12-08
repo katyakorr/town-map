@@ -108,15 +108,16 @@
 }
 .home-walk-title { display: block; font: 500 clamp(22px,2.18vw,35px)/1.07 var(--serif); letter-spacing: -.036em; }
 .home-walk-meta { display: block; font-size: 13px; line-height: 1.38; color: var(--walk-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
-.home-walk-scenes { display: grid; grid-template-columns: minmax(0,1fr); }
-.home-walk-scene { min-width: 0; grid-area: 1 / 1; background: #722926; }
-.home-walk-image { width: 100%; min-height: 180px; aspect-ratio: 1.83; background: #86403a; overflow: hidden; }
-.home-walk-image img { width: 100%; height: 100%; object-fit: cover; object-position: center 42%; }
-.home-walk-image.gate-photo img { object-position: center 82%; }
+.home-walk-scene { min-width: 0; }
+.home-walk-image { position: relative; width: 100%; min-height: 180px; aspect-ratio: 1.83; background: #86403a; overflow: hidden; }
+.home-walk-image img { width: 100%; height: 100%; object-fit: cover; object-position: var(--route-photo-focus, 50% 42%); }
+.home-walk-image.gate-photo img[data-route-photo-season="regular"] { object-position: 50% 82%; }
+.home-walk-photo-pending, .home-walk-photo-error { position: absolute; inset: 0; }
+.home-walk-photo-error { display: grid; place-items: center; padding: 12px; color: var(--walk-ink); font-size: 14px; }
 .home-walk-preview figcaption { margin-top: 10px; min-height: 2lh; }
-.home-walk-preview .actions { margin-top: 7px; }
-.home-walk-preview .button { border-color: var(--walk-rule); color: var(--walk-ink); }
-.home-walk-preview .button:hover { background: #86403a; border-color: var(--walk-ink); }
+.home-walk-actions { margin-top: 7px; }
+.home-walk-actions .button { border-color: var(--walk-rule); color: var(--walk-ink); }
+.home-walk-actions .button:hover { background: #86403a; border-color: var(--walk-ink); }
 .home-walks .empty, .home-walks .load-error { color: var(--walk-muted); }
 .home-walks .load-error .button { border-color: var(--walk-rule); color: var(--walk-ink); }
 
@@ -202,6 +203,8 @@
   .home-map-picker { padding-bottom: 8px; }
   .home-map-panel > a { margin-top: 5px; }
   .home-walk-image { max-height: 335px; }
+  .home-walk-list .home-walk-actions { margin: 0; padding: 0 11px 11px 37px; background: #80403a; }
+  .home-walk-list .home-walk-actions a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 660px) {
   .home-cover-head { display: block; padding-block: 32px 19px; }

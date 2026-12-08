@@ -56,7 +56,7 @@ function renderHome() {
         <div class="home-section-head"><h2 id="walks-title">Готовые прогулки</h2><a class="text-link" href="#catalog">Все маршруты</a></div>
         <div class="home-walk-spread">
           <div class="home-walk-picker"><div class="home-indicator" aria-hidden="true" hidden></div><div id="home-routes"></div></div>
-          <div class="home-walk-preview" id="home-walk-preview" aria-live="polite"></div>
+          <div class="home-walk-preview" id="home-walk-preview"></div>
         </div>
       </div>
     </section>
@@ -236,7 +236,7 @@ async function loadHomeRoutes(state) {
             || routes.find(route => route.name === 'Кремль и Посад');
         routes.sort((a, b) => Number(b === preferred) - Number(a === preferred));
         container.innerHTML = `<ul class="home-walk-list" aria-label="Прогулки">${routes.map(route => `
-          <li><button type="button" aria-pressed="false" aria-controls="home-walk-preview home-map-stops" data-route="${route.id}">
+          <li><button type="button" aria-pressed="false" aria-controls="home-walk-preview home-walk-actions home-map-stops" data-route="${route.id}">
             <span class="home-walk-title">${esc(route.name)}</span><span class="home-walk-meta">${[
               route.length_km != null && fmtKm(route.length_km), route.points_count != null && stopCount(route.points_count),
               routeTimeSummary(route)].filter(Boolean).join(' · ')}</span>
@@ -246,6 +246,23 @@ async function loadHomeRoutes(state) {
             if (button) selectHomeRoute(state, routes.find(route => String(route.id) === button.dataset.route), true);
         };
         mountHomeRoutePicker(state, routes);
+        preview.innerHTML = `<figure class="home-walk-scene">
+            <div class="home-walk-image">
+                <div class="skeleton skeleton-tile home-walk-photo-pending" aria-hidden="true" hidden></div>
+                <p class="home-walk-photo-error" role="status" hidden>Фото прогулки не загрузилось.</p>
+            </div>
+            <figcaption aria-live="polite"></figcaption>
+          </figure>
+          <div class="actions home-walk-actions" id="home-walk-actions">
+            <a class="text-link" href="#catalog">О маршруте</a>
+            <a class="button" href="#home/map">${icon('map')} На карте</a>
+          </div>`;
+        state.walkPreview = preview;
+        state.walkActions = preview.querySelector('#home-walk-actions');
+        narrowMap.addEventListener('change', () => positionHomeWalkActions(state), { signal: state.pickerEvents.signal });
+        document.addEventListener('seasonchange', () => {
+            if (state.route && !preview.querySelector('.home-walk-image img')) loadHomeWalkPhoto(state, state.route);
+        }, { signal: state.pickerEvents.signal });
         state.resize = new ResizeObserver(() => positionHomeIndicator(container));
         state.resize.observe(container);
         selectHomeRoute(state, routes[0]);
@@ -356,57 +373,83 @@ function positionHomeIndicator(container) {
     marker.hidden = false;
 }
 
-async function selectHomeRoute(state, route, animate = false) {
-    if (!route || route === state.pendingRoute) return;
-    state.pendingRoute = route;
-    if (route === state.route) return;
+function positionHomeWalkActions(state) {
+    const actions = state.walkActions;
+    const parent = narrowMap.matches
+        ? document.querySelector('#home-routes [aria-pressed="true"]')?.parentElement
+        : state.walkPreview;
+    if (!parent || actions.parentElement === parent) return;
+    const focused = actions.contains(document.activeElement) ? document.activeElement : null;
+    parent.append(actions);
+    focused?.focus({ preventScroll: true });
+}
 
-    const scene = document.createElement('figure');
-    scene.className = 'home-walk-scene';
-    const gate = route.name === 'Кремль и Посад';
-    const photo = gate ? homePhotos + 'pyatnitskie-gates.webp' : routeImage(route);
-    scene.innerHTML = `
-      <div class="home-walk-image ${gate ? 'gate-photo' : ''}">${photo ? photoMarkup(photo, '', '(max-width: 760px) 90vw, 46vw', 'decoding="async"') : ''}</div>
-      <figcaption>${routeDescription(route)}</figcaption>`;
-    const image = scene.querySelector('img');
-    await image?.decode().catch(() => {
-        image.removeAttribute('srcset');
-        return image.decode().catch(() => image.remove());
-    });
-    await state.walkTransition;
-    if (state !== homeSession || state.pendingRoute !== route) return;
-
-    const preview = document.getElementById('home-walk-preview');
-    if (!preview.querySelector('.home-walk-scenes')) {
-        preview.innerHTML = `<div class="home-walk-scenes"></div>
-          <div class="actions"><a class="text-link" href="#route/${route.id}">О маршруте</a>
-          <a class="button" href="#home/map">${icon('map')} На карте</a></div>`;
-    }
-    const scenes = preview.querySelector('.home-walk-scenes');
-    const previous = scenes.firstElementChild;
-    const transition = animate && previous && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (transition) {
-        previous.setAttribute('aria-hidden', 'true');
-        scenes.append(scene);
-        previous.querySelector('figcaption').animate([{ opacity: 1 }, { opacity: 0 }],
-            { duration: 144, easing: 'ease-out', fill: 'forwards' });
-        scene.querySelector('figcaption').animate([{ opacity: 0 }, { opacity: 0, offset: .45 }, { opacity: 1 }],
-            { duration: 320, easing: 'ease-out' });
-        state.walkTransition = scene.animate([{ opacity: 0 }, { opacity: 1 }],
-            { duration: 320, easing: 'cubic-bezier(.25,.55,.3,1)' }).finished
-            .catch(() => {}).then(() => previous.remove());
-    } else {
-        scenes.replaceChildren(scene);
-    }
-    preview.querySelector('.text-link').href = `#route/${route.id}`;
-
+function selectHomeRoute(state, route, animate = false) {
+    if (!route || route === state.route) return;
     state.route = route;
     const list = document.getElementById('home-routes');
     list.querySelectorAll('[data-route]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.route === String(route.id))));
+    state.walkPreview.querySelector('figcaption').innerHTML = routeDescription(route);
+    state.walkActions.querySelector('.text-link').href = `#route/${route.id}`;
+    positionHomeWalkActions(state);
     positionHomeIndicator(list);
     state.syncRoutePicker(route);
     document.getElementById('home-full-map').href = routeMapHash(route.id);
     if (state.map) drawHomeRoute(state);
+    loadHomeWalkPhoto(state, route, animate);
+}
+
+async function loadHomeWalkPhoto(state, route, animate = true) {
+    const request = {};
+    state.walkPhotoRequest = request;
+    const isCurrent = () => state === homeSession && request === state.walkPhotoRequest;
+    const frame = state.walkPreview.querySelector('.home-walk-image');
+    const pending = frame.querySelector('.home-walk-photo-pending');
+    const error = frame.querySelector('.home-walk-photo-error');
+    const gate = route.name === 'Кремль и Посад';
+    const regular = gate ? homePhotos + 'pyatnitskie-gates.webp' : routeImage(route);
+    frame.classList.toggle('gate-photo', gate);
+    frame.querySelectorAll('img').forEach(image => image.remove());
+    pending.hidden = false;
+    error.hidden = true;
+
+    const buffer = document.createElement('div');
+    buffer.innerHTML = routePhotoMarkup(route, '', '(max-width: 760px) 90vw, 46vw', 'decoding="async"', regular);
+    const image = buffer.querySelector('img');
+    const onerror = image?.getAttribute('onerror');
+    image?.removeAttribute('onerror');
+    let decoded = image && await decodeRoutePhoto(image, isCurrent);
+    if (!isCurrent()) return;
+    if (!decoded && image?.dataset.routePhotoSeason === 'winter' && regular) {
+        setRoutePhoto(image, regular);
+        decoded = await decodeRoutePhoto(image, isCurrent);
+        if (!isCurrent()) return;
+    }
+
+    state.walkPhotoRequest = null;
+    pending.hidden = true;
+    if (!decoded) {
+        error.hidden = false;
+        return;
+    }
+    image.setAttribute('onerror', onerror);
+    frame.append(image);
+    if (animate && isPreviewOnscreen(frame) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        image.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    }
+}
+
+let guideBasemapRequest;
+
+function loadGuideBasemap() {
+    guideBasemapRequest ??= fetch('data/base-map.json').then(response => {
+        if (!response.ok) throw Error('Карта недоступна');
+        return response.json();
+    }).catch(error => {
+        guideBasemapRequest = undefined;
+        throw error;
+    });
+    return guideBasemapRequest;
 }
 
 async function initHomeMap(state, element) {
@@ -440,9 +483,7 @@ async function initHomeMap(state, element) {
     };
     drawHomeRoute(state);
     try {
-        const response = await fetch('data/base-map.json');
-        if (!response.ok) throw Error('Карта недоступна');
-        const base = await response.json();
+        const base = await loadGuideBasemap();
         if (state !== homeSession) return;
         drawHomeGeography(map, base);
     } catch {
@@ -491,6 +532,7 @@ async function drawHomeRoute(state) {
     const list = document.getElementById('home-map-stops');
     const note = document.getElementById('home-map-note');
     state.layer.clearLayers();
+    state.bounds = null;
     state.markers = [];
     list.innerHTML = homeMapStopsSkeleton();
     note.textContent = '';

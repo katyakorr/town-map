@@ -24,7 +24,6 @@
 .skeleton-control { block-size: 38px; border-radius: var(--control-radius); }
 .skeleton-detail-copy .route-actions .skeleton-control { block-size: 44px; }
 .skeleton-detail-lead { margin-top: 20px; }
-.skeleton-detail-address { margin-block: 22px 16px; }
 .skeleton-time-note { margin: -7px 0 15px; }
 .skeleton .detail-hero .facts > div { min-height: 60px; }
 .skeleton .breadcrumb { min-height: 58px; }

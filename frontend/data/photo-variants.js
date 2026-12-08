@@ -43,5 +43,12 @@ const photoVariants = {
   "mesto9_2.jpg": {"320": "variants/mesto9_2.jpg-320.webp", "640": "variants/mesto9_2.jpg-640.webp", "960": "variants/mesto9_2.jpg-960.webp", "1400": "mesto9_2.jpg"},
   "pastila-room.webp": {"320": "variants/pastila-room.webp-320.webp", "640": "variants/pastila-room.webp-640.webp", "768": "pastila-room.webp"},
   "posad.webp": {"320": "variants/posad.webp-320.webp", "640": "variants/posad.webp-640.webp", "1120": "posad.webp"},
-  "pyatnitskie-gates.webp": {"320": "variants/pyatnitskie-gates.webp-320.webp", "640": "variants/pyatnitskie-gates.webp-640.webp", "937": "pyatnitskie-gates.webp"}
+  "pyatnitskie-gates.webp": {"320": "variants/pyatnitskie-gates.webp-320.webp", "640": "variants/pyatnitskie-gates.webp-640.webp", "937": "pyatnitskie-gates.webp"},
+  "route-1-winter.webp": {"160": "variants/route-1-winter.webp-160.webp", "320": "variants/route-1-winter.webp-320.webp", "640": "variants/route-1-winter.webp-640.webp", "960": "variants/route-1-winter.webp-960.webp", "1121": "route-1-winter.webp"},
+  "route-2-winter.webp": {"160": "variants/route-2-winter.webp-160.webp", "320": "variants/route-2-winter.webp-320.webp", "640": "variants/route-2-winter.webp-640.webp", "960": "variants/route-2-winter.webp-960.webp", "1024": "route-2-winter.webp"},
+  "route-3-winter.webp": {"160": "variants/route-3-winter.webp-160.webp", "320": "variants/route-3-winter.webp-320.webp", "640": "variants/route-3-winter.webp-640.webp", "960": "variants/route-3-winter.webp-960.webp", "1086": "route-3-winter.webp"},
+  "route-4-winter.webp": {"160": "variants/route-4-winter.webp-160.webp", "320": "variants/route-4-winter.webp-320.webp", "640": "variants/route-4-winter.webp-640.webp", "960": "variants/route-4-winter.webp-960.webp", "1535": "route-4-winter.webp"},
+  "route-5-winter.webp": {"160": "variants/route-5-winter.webp-160.webp", "320": "variants/route-5-winter.webp-320.webp", "640": "variants/route-5-winter.webp-640.webp", "960": "variants/route-5-winter.webp-960.webp", "1086": "route-5-winter.webp"},
+  "route-6-winter.webp": {"160": "variants/route-6-winter.webp-160.webp", "320": "variants/route-6-winter.webp-320.webp", "640": "variants/route-6-winter.webp-640.webp", "960": "variants/route-6-winter.webp-960.webp", "1536": "route-6-winter.webp"},
+  "route-7-winter.webp": {"160": "variants/route-7-winter.webp-160.webp", "320": "variants/route-7-winter.webp-320.webp", "640": "variants/route-7-winter.webp-640.webp", "960": "variants/route-7-winter.webp-960.webp", "1448": "route-7-winter.webp"}
 };

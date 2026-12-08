@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const placesRouter = require('./routes/places');
 const routesRouter = require('./routes/routes');
+const pool = require('./db');
 const { bySlug } = require('./models');
 const vendorAssets = require('./vendor-assets');
 const { qrPath, hotelQr } = require('./hotel-qr');
@@ -13,9 +14,17 @@ const { qrPath, hotelQr } = require('./hotel-qr');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Подключение middleware
-app.use(cors());
-app.use(express.json());
+app.disable('x-powered-by');
+app.set('query parser', 'simple');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': "base-uri 'self'; object-src 'none'"
+  });
+  next();
+});
+app.use('/api', cors());
 
 // API достопримечательностей
 app.use('/api/places', placesRouter);
@@ -23,12 +32,15 @@ app.use('/api/places', placesRouter);
 // API маршрутов
 app.use('/api/routes', routesRouter);
 
-// Проверка работы сервера
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    message: 'Сервер работает'
-  });
+// Проверка доступности данных для путеводителя.
+app.get('/api/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    await pool.query({ text: 'SELECT 1', query_timeout: 2500 });
+    res.json({ status: 'ok', message: 'Сервер и база данных доступны' });
+  } catch {
+    res.status(503).json({ status: 'unavailable', message: 'База данных недоступна' });
+  }
 });
 
 // Подключение Frontend
@@ -44,14 +56,22 @@ for (const [season, url] of [
     res.type('model/gltf-binary').sendFile(model.file, { maxAge: '1h' });
   });
 }
-app.get('/vendor/model-viewer.min.js', (req, res) => {
-  res.sendFile(require.resolve('@google/model-viewer/dist/model-viewer.min.js'), { maxAge: '1d' });
-});
 for (const [name, file] of Object.entries(vendorAssets)) {
   app.get(`/vendor/${name}`, (req, res) => res.sendFile(file, { maxAge: '1d' }));
 }
 app.get(`/${qrPath}`, (req, res) => res.type('image/svg+xml').send(hotelQr()));
 app.use(express.static(path.join(__dirname, '../frontend')));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+  if (status === 500) console.error('Ошибка HTTP:', error.code || error.name);
+  if (req.path.startsWith('/api/')) {
+    const message = status === 400 ? 'Некорректный адрес запроса' : 'Не удалось обработать запрос';
+    return res.status(status).json({ error: message });
+  }
+  res.sendStatus(status);
+});
 
 // Запуск сервера
 if (require.main === module) {

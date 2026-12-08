@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
-const { placeData, routeData, queryValue } = require('../site-data');
+const { placeData, routeData, queryValue, siteId } = require('../site-data');
 
 const ROUTES_TTL_MS = 10_000;
 const seasonAliases = new Map([
@@ -44,11 +44,13 @@ router.get('/', async (req, res) => {
 });
 
 router.get('/:id', async (req, res) => {
+  const id = siteId(req.params.id);
+  const notFound = { error: 'Маршрут не найден' };
+  if (id === null) return res.status(404).json(notFound);
   try {
-    const { id } = req.params;
     const routeResult = await pool.query(`SELECT r.*, rc.name AS category FROM route r
       LEFT JOIN route_category rc ON rc.id = r.route_category_id WHERE r.id = $1`, [id]);
-    if (!routeResult.rows.length) return res.status(404).json({ error: 'Маршрут не найден' });
+    if (!routeResult.rows.length) return res.status(404).json(notFound);
 
     const pointsResult = await pool.query(`
       SELECT rp.order_number, rp.arrival_time, rp.stay_minutes, p.id AS place_id, p.name,

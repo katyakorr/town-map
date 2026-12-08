@@ -3,4 +3,5 @@ node_modules/
 .env
 .local-backups/
 dist/
+/output/playwright/
 .DS_Store

@@ -55,6 +55,8 @@ def main():
             manifest[photo.name] = build_variants(photo, (320, 640, 960, 1440, 1920))
         elif photo.name in HOME_PHOTOS:
             manifest[photo.name] = build_variants(photo, (320, 640, 960), preserve_largest=True)
+        elif re.fullmatch(r'route-\d+-winter\.webp', photo.name):
+            manifest[photo.name] = build_variants(photo, (160, 320, 640, 960), preserve_largest=True)
 
     data = ',\n'.join(f'  {json.dumps(name)}: {json.dumps(variants)}' for name, variants in manifest.items())
     (FRONTEND / 'data' / 'photo-variants.js').write_text(

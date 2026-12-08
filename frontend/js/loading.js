@@ -49,24 +49,36 @@ function homeMapStopsSkeleton() {
 }
 
 function detailSkeleton(page) {
-    const isRoute = page === 'route';
+    const breadcrumb = `<div class="breadcrumb">${skeletonBar('min(220px, 70%)', 'skeleton-small')}</div>`;
+    if (page === 'place') return `<div class="wrap place-detail">${skeleton(`
+        ${breadcrumb}
+        <div class="place-heading skeleton-stack">
+            ${skeletonBar('min(650px, 90%)', 'skeleton-title')}
+            ${skeletonBar('88px', 'skeleton-small')}
+        </div>
+        <div class="place-opening">
+            <div class="place-cover"><div class="media skeleton-tile"></div></div>
+            <div class="place-summary skeleton-stack">
+                ${skeletonBar('90%')}${skeletonBar('72%')}${skeletonBar('35%', 'skeleton-subheading')}
+                ${skeletonBar('69%')}${skeletonBar('54%')}
+            </div>
+        </div>`, 'Загружаем место…')}</div>`;
     const routeFacts = `<div class="facts">${Array.from({ length: 6 }, () => `
         <div class="skeleton-stack">${skeletonBar('56%', 'skeleton-subheading')}${skeletonBar('34%', 'skeleton-small')}</div>`).join('')}</div>`;
-    const address = `<div class="skeleton-detail-address skeleton-stack">${skeletonBar('16%', 'skeleton-small')}${skeletonBar('48%')}</div>`;
 
     return `<div class="wrap ${page}-detail">${skeleton(`
-        <div class="breadcrumb">${skeletonBar('min(220px, 70%)', 'skeleton-small')}</div>
+        ${breadcrumb}
         <section class="detail-hero">
             <div class="skeleton-detail-copy">
-                ${skeletonBar(isRoute ? '86%' : '95%', 'skeleton-title')}
-                ${skeletonBar('58%', `skeleton-title${isRoute ? ' skeleton-route-title-extra' : ''}`)}
+                ${skeletonBar('86%', 'skeleton-title')}
+                ${skeletonBar('58%', 'skeleton-title skeleton-route-title-extra')}
                 <div class="skeleton-stack skeleton-detail-lead">${skeletonBar('90%')}${skeletonBar('69%')}</div>
-                ${isRoute ? routeFacts : address}
-                ${isRoute ? `<div class="skeleton-stack skeleton-time-note">${skeletonBar('77%', 'skeleton-small')}${skeletonBar('51%', 'skeleton-small')}</div>` : ''}
+                ${routeFacts}
+                <div class="skeleton-stack skeleton-time-note">${skeletonBar('77%', 'skeleton-small')}${skeletonBar('51%', 'skeleton-small')}</div>
                 <div class="route-actions">${skeletonBar('145px', 'skeleton-control')}${skeletonBar('120px', 'skeleton-control')}</div>
             </div>
             <div class="media skeleton-tile"></div>
-        </section>`, isRoute ? 'Загружаем маршрут…' : 'Загружаем место…')}</div>`;
+        </section>`, 'Загружаем маршрут…')}</div>`;
 }
 
 function loadDetailError(container, retry, error) {

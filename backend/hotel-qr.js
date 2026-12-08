@@ -3,7 +3,7 @@ const { hotel } = require('./site-data');
 
 const qrPath = `hotel-qr/${hotel.slug}.svg`;
 
-function hotelQr(siteUrl = process.env.SITE_URL || 'https://katyakorr.github.io/kolomna-project/') {
+function hotelQr(siteUrl = process.env.SITE_URL || 'https://katyakorr.github.io/town-map/') {
   const url = new URL(siteUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('SITE_URL must be a public HTTP(S) site URL');

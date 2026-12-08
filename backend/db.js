@@ -1,64 +1,48 @@
-const { Pool } = require('pg');
+const { Client, Pool } = require('pg');
 const fs = require('fs');
 require('dotenv').config();
 
-// Новые версии pg считают sslmode=require в ссылке за verify-full и ИГНОРИРУЮТ настройку ssl ниже —
-// из-за этого Aiven даёт "self-signed certificate in certificate chain". Убираем sslmode из ссылки,
-// а SSL задаём явно.
 function cleanConnectionString(raw) {
   if (!raw) return raw;
+  let url;
   try {
-    const url = new URL(raw);
-    ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat'].forEach(k => url.searchParams.delete(k));
-    return url.toString();
-  } catch (e) {
-    return raw;
+    url = new URL(raw);
+  } catch {
+    throw new Error('Проверьте формат DATABASE_URL');
+  }
+  // pg отдаёт настройкам из URL приоритет над параметрами пула.
+  for (const key of ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'sslnegotiation', 'uselibpqcompat']) {
+    url.searchParams.delete(key);
+  }
+  return url.toString();
+}
+
+const connectionString = cleanConnectionString(process.env.DATABASE_URL);
+// Используем тот же разбор адреса, что и при подключении, включая PGHOST и ?host=.
+const { host } = new Client({ connectionString, ssl: false });
+const isLocal = host.startsWith('/') || ['localhost', '127.0.0.1', '::1'].includes(host.toLowerCase());
+const useSsl = !isLocal || process.env.DB_SSL?.toLowerCase() === 'true' || Boolean(process.env.DB_CA_PATH);
+const ssl = useSsl ? { rejectUnauthorized: true } : false;
+if (useSsl && process.env.DB_CA_PATH) {
+  try {
+    ssl.ca = fs.readFileSync(process.env.DB_CA_PATH, 'utf8');
+  } catch {
+    throw new Error('Не удалось прочитать сертификат PostgreSQL из DB_CA_PATH');
   }
 }
 
-// SSL включается автоматически для облачной БД (Aiven) и выключается для локального PostgreSQL —
-// у локального сервера SSL обычно нет, и тогда ошибка "The server does not support SSL connections".
-// Принудительно: DB_SSL=true или DB_SSL=false в .env.
-// Если скачали CA-сертификат Aiven (ca.pem) — укажите путь: DB_CA_PATH=./ca.pem (тогда сертификат проверяется).
-const isLocal = /@(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(process.env.DATABASE_URL || '');
-const useSsl = process.env.DB_SSL ? process.env.DB_SSL.toLowerCase() === 'true' : !isLocal;
-const ssl = !useSsl
-  ? false
-  : process.env.DB_CA_PATH
-    ? { ca: fs.readFileSync(process.env.DB_CA_PATH, 'utf8'), rejectUnauthorized: true }
-    : { rejectUnauthorized: false };
-
 const pool = new Pool({
-  connectionString: cleanConnectionString(process.env.DATABASE_URL),
+  connectionString,
   ssl,
   max: 5,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 15000, // облачная БД может «просыпаться» несколько секунд
+  connectionTimeoutMillis: 5000,
+  statement_timeout: 5000,
   keepAlive: true
 });
 
 // Облачные БД сами обрывают простаивающие соединения. Без этого обработчика процесс падает.
-pool.on('error', err => console.error('Соединение с БД оборвано (будет создано заново):', err.message));
-
-// Повтор запроса при временных сбоях соединения
-const TRANSIENT = ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', '57P01', '08006', '08001', '08003'];
-const isTransient = e => TRANSIENT.includes(e.code) || /Connection terminated|timeout|ECONNRESET/i.test(e.message || '');
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const rawQuery = pool.query.bind(pool);
-pool.query = async (...args) => {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await rawQuery(...args);
-    } catch (e) {
-      lastError = e;
-      if (!isTransient(e)) throw e;
-      console.warn(`Запрос к БД не удался (${e.message}), повтор ${attempt + 1}/3`);
-      await sleep(500 * (attempt + 1));
-    }
-  }
-  throw lastError;
-};
+pool.on('error', err => console.error('Соединение с PostgreSQL оборвано:', err.code || err.name));
 
 // Проверка подключения к базе данных
 pool.connect()
@@ -67,7 +51,10 @@ pool.connect()
     client.release();
   })
   .catch(error => {
-    console.error('Ошибка подключения к PostgreSQL:', error.message);
+    console.error('Ошибка подключения к PostgreSQL:', error.code || error.name,
+      host.toLowerCase().endsWith('.aivencloud.com') && !process.env.DB_CA_PATH
+        ? 'Укажите путь к сертификату проекта Aiven в DB_CA_PATH.'
+        : '');
   });
 
 module.exports = pool;

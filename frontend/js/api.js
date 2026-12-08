@@ -46,10 +46,18 @@ function fetchPlaces(type = '') {
     return getJson(url).then(data => data || []);
 }
 
+function validDetailId(value) {
+    return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647;
+}
+
 function fetchPlaceDetails(id) {
+    if (!validDetailId(id)) return Promise.resolve(null);
     if (STATIC_PREVIEW) return fetchSiteSnapshot().then(data => {
         const place = data.places.find(item => String(item.id) === String(id));
-        return place ? { ...place } : null;
+        if (!place) return null;
+        const routes = data.routes.filter(route => route.points?.some(point => String(point.place_id) === String(place.id)))
+            .map(({ id, name }) => ({ id, name }));
+        return { ...place, routes };
     });
     return getJson(`${API_URL}/places/${encodeURIComponent(id)}`);
 }
@@ -67,9 +75,12 @@ function fetchRoutes(season = '') {
 }
 
 function fetchRouteDetails(id) {
+    if (!validDetailId(id)) return Promise.resolve(null);
     if (STATIC_PREVIEW) return fetchSiteSnapshot().then(data => {
         const route = data.routes.find(item => String(item.id) === String(id));
-        return route ? { ...route, points: route.points.map(point => ({ ...point, place: { ...point.place } })) } : null;
+        if (!route) return null;
+        const places = new Map(data.places.map(place => [place.id, place]));
+        return { ...route, points: route.points.map(point => ({ ...point, place: places.get(point.place_id) })) };
     });
     return getJson(`${API_URL}/routes/${encodeURIComponent(id)}`);
 }

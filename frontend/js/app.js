@@ -8,7 +8,7 @@ let selectedMapStop = null;
 let renderedMapHash = null;
 let currentMapTab = 'routes';
 const catalogFilters = { category: '', season: '', duration: '' };
-let mapSeason = '';
+let mapRouteCategory = '';
 let mapPlaceType = '';
 let pendingPlaceId = null;
 let mapResizeObserver = null;
@@ -19,6 +19,7 @@ const mapQueries = { routes: '', places: '' };
 const narrowMap = matchMedia('(max-width: 760px)');
 let mapPopupPlaceId = null;
 let mapPlaces = [];
+let mapPlacesRequest;
 let hotelOrigin = null;
 let hotelLayer = null;
 let focusedPlace = null;
@@ -43,15 +44,17 @@ const photoSizes = {
     mapPopup: '(max-width: 337px) calc(100vw - 47px), 290px'
 };
 
-function photoMarkup(src, alt, sizes, attributes = 'loading="lazy" decoding="async"') {
-    const img = `<img src="${esc(src)}" alt="${esc(alt)}" ${attributes} onerror="photoLoadError(this)"`;
+function photoSrcset(src) {
     const path = /^((?:\.\/|\/)?media\/photos\/)([^/?#]+)(?:[?#].*)?$/.exec(src);
     const variants = path && typeof photoVariants !== 'undefined' && Object.hasOwn(photoVariants, path[2])
         ? photoVariants[path[2]] : null;
-    if (!variants) return `${img}>`;
+    return variants ? Object.entries(variants).map(([width, name]) => `${path[1]}${name} ${width}w`).join(', ') : '';
+}
 
-    const sources = Object.entries(variants).map(([width, name]) => `${path[1]}${name} ${width}w`).join(', ');
-    return `${img} srcset="${esc(sources)}" sizes="${esc(sizes)}">`;
+function photoMarkup(src, alt, sizes, attributes = 'loading="lazy" decoding="async"') {
+    const sources = photoSrcset(src);
+    return `<img src="${esc(src)}" alt="${esc(alt)}" ${attributes} sizes="${esc(sizes)}"
+        ${sources ? `srcset="${esc(sources)}"` : ''} onerror="photoLoadError(this)">`;
 }
 
 function photoLoadError(img) {
@@ -59,14 +62,20 @@ function photoLoadError(img) {
         img.removeAttribute('srcset');
         return;
     }
+    if (img.dataset.routeWinter && img.getAttribute('src') === img.dataset.routeWinter && img.dataset.routeRegular) {
+        setRoutePhoto(img, img.dataset.routeRegular);
+        return;
+    }
     img.closest('.media')?.classList.remove('has-img');
     img.remove();
 }
 
-function media(label, height, src, sizes, priority = false) {
+function media(label, height, src, sizes, priority = false, route = null) {
     const loading = priority ? 'fetchpriority="high"' : 'loading="lazy"';
-    const img = src ? photoMarkup(src, label, sizes, `${loading} decoding="async"`) : '';
-    return `<div class="media ${src ? 'has-img' : ''}" style="height:${height}px">${img}<span>${esc(label)}</span></div>`;
+    const attributes = `${loading} decoding="async"`;
+    const img = route ? routePhotoMarkup(route, label, sizes, attributes)
+        : src ? photoMarkup(src, label, sizes, attributes) : '';
+    return `<div class="media ${img ? 'has-img' : ''}" style="height:${height}px">${img}<span>${esc(label)}</span></div>`;
 }
 
 function fmtDuration(min) {
@@ -130,10 +139,110 @@ function routeImage(route) {
     return route.image_url || '';
 }
 
+function winterRouteImage(route) {
+    const filename = `route-${Number(route.id)}-winter.webp`;
+    return Object.hasOwn(photoVariants, filename) ? `${homePhotos}${filename}` : '';
+}
+
+function routePhotoMarkup(route, alt, sizes, attributes, regular = routeImage(route)) {
+    const winter = winterRouteImage(route);
+    const showWinter = document.documentElement.dataset.season === 'winter' && !!winter;
+    const src = showWinter ? winter : regular;
+    return src ? photoMarkup(src, alt, sizes,
+        `${attributes} data-route-photo-id="${esc(route.id)}" data-route-regular="${esc(regular)}" data-route-winter="${esc(winter)}" data-route-photo-season="${showWinter ? 'winter' : 'regular'}"`) : '';
+}
+
+function setRoutePhoto(image, src) {
+    if (!src || image.getAttribute('src') === src) return;
+    const srcset = photoSrcset(src);
+    if (srcset) image.srcset = srcset;
+    else image.removeAttribute('srcset');
+    image.src = src;
+    image.dataset.routePhotoSeason = src === image.dataset.routeWinter ? 'winter' : 'regular';
+}
+
+const routePhotoTransitions = new WeakMap();
+const seasonPreviewMotion = { duration: 480, easing: 'cubic-bezier(.33, .05, .25, 1)', fill: 'both' };
+
+function isPreviewOnscreen(element) {
+    const bounds = element.getBoundingClientRect();
+    return bounds.bottom > 0 && bounds.top < innerHeight && bounds.right > 0 && bounds.left < innerWidth;
+}
+
+function decodeRoutePhoto(image, isCurrent) {
+    return image.decode().then(() => true, () => {
+        if (!isCurrent() || !image.hasAttribute('srcset')) return false;
+        image.removeAttribute('srcset');
+        return image.decode().then(() => true, () => false);
+    });
+}
+
+async function transitionRoutePhoto(image, src) {
+    if (!src) return;
+    const pending = routePhotoTransitions.get(image);
+    if (pending?.animation) {
+        const showIncoming = src === pending.src;
+        if (showIncoming !== pending.showIncoming) {
+            pending.showIncoming = showIncoming;
+            pending.animation.reverse();
+        }
+        return;
+    }
+    if (pending?.src === src) return;
+    pending?.incoming.remove();
+    routePhotoTransitions.delete(image);
+    if (image.getAttribute('src') === src) return;
+    if (!image.naturalWidth || !isPreviewOnscreen(image)) {
+        setRoutePhoto(image, src);
+        return;
+    }
+
+    const incoming = image.cloneNode();
+    incoming.classList.add('route-photo-incoming');
+    incoming.setAttribute('aria-hidden', 'true');
+    incoming.removeAttribute('onerror');
+    incoming.loading = 'eager';
+    setRoutePhoto(incoming, src);
+    image.after(incoming);
+    const transition = { src, incoming, showIncoming: true, animation: null };
+    routePhotoTransitions.set(image, transition);
+    const isCurrent = () => routePhotoTransitions.get(image) === transition && image.isConnected;
+
+    const decoded = await decodeRoutePhoto(incoming, isCurrent);
+    if (!isCurrent()) return;
+
+    function finish() {
+        routePhotoTransitions.delete(image);
+        if (decoded && transition.showIncoming) {
+            incoming.classList.remove('route-photo-incoming');
+            incoming.removeAttribute('aria-hidden');
+            incoming.setAttribute('onerror', image.getAttribute('onerror'));
+            if (image.hasAttribute('loading')) incoming.loading = image.loading;
+            else incoming.removeAttribute('loading');
+            image.remove();
+        } else incoming.remove();
+        transition.animation?.cancel();
+    }
+
+    if (!decoded || matchMedia('(prefers-reduced-motion: reduce)').matches || !isPreviewOnscreen(image)) {
+        finish();
+        return;
+    }
+    transition.animation = incoming.animate([{ opacity: 0 }, { opacity: 1 }], seasonPreviewMotion);
+    transition.animation.onfinish = finish;
+}
+
+document.addEventListener('seasonchange', ({ detail: { season } }) => {
+    for (const image of document.querySelectorAll('img[data-route-winter]:not(.route-photo-incoming)')) {
+        if (!image.dataset.routeWinter) continue;
+        transitionRoutePhoto(image, season === 'winter' ? image.dataset.routeWinter : image.dataset.routeRegular);
+    }
+});
+
 function routeCard(route) {
     const time = routeTimeSummary(route);
     return `<article class="route-card">
-        <a class="route-cover" href="#route/${route.id}" tabindex="-1" aria-hidden="true">${media('', 170, routeImage(route), photoSizes.catalog)}</a>
+        <a class="route-cover" href="#route/${route.id}" tabindex="-1" aria-hidden="true">${media('', 170, '', photoSizes.catalog, false, route)}</a>
         <div class="route-card-body">
             ${route.category ? `<p class="route-category">${esc(route.category)}</p>` : ''}
             <h2><a href="#route/${route.id}">${esc(route.name)}</a></h2>
@@ -243,10 +352,13 @@ function renderMap(savedView) {
     const view = narrowMap.matches || savedView === 'map' ? 'map' : 'split';
     return `<div class="map-workspace" data-view="${view}">
         <header class="map-intro"><h1>Карта Коломны</h1>
-            <div class="map-view-switch" role="group" aria-label="Вид карты">
-                <button type="button" class="view-split" data-map-view="split" aria-pressed="${view === 'split'}" onclick="setMapView('split')">${icon('list')} Карта и список</button>
-                <button type="button" data-map-view="map" aria-pressed="${view === 'map'}" onclick="setMapView('map')">${icon('map')} <span class="view-map-wide">Только карта</span><span class="view-map-narrow">Карта</span></button>
-                <button type="button" class="view-list" data-map-view="list" aria-pressed="false" onclick="setMapView('list')">${icon('list')} Список</button>
+            <div class="map-intro-actions">
+                <button type="button" class="button map-find-place" onclick="focusMapPlaceSearch()">${icon('search')} Найти место</button>
+                <div class="map-view-switch" role="group" aria-label="Вид карты">
+                    <button type="button" class="view-split" data-map-view="split" aria-pressed="${view === 'split'}" onclick="setMapView('split')">${icon('list')} Карта и список</button>
+                    <button type="button" class="view-map" data-map-view="map" aria-pressed="${view === 'map'}" onclick="setMapView('map')">${icon('map')} <span class="view-map-wide">Только карта</span><span class="view-map-narrow">Карта</span></button>
+                    <button type="button" class="view-list" data-map-view="list" aria-pressed="false" onclick="setMapView('list')">${icon('list')} Список</button>
+                </div>
             </div>
         </header>
         <section class="map-page" aria-label="Интерактивная карта Коломны">
@@ -258,10 +370,10 @@ function renderMap(savedView) {
                     </div>
                     <div id="map-browse">
                         <div class="side-controls">
-                            <label class="map-search">${icon('search')}<span class="sr-only">Поиск по названию</span><input id="map-search" type="search" placeholder="Поиск по названию" autocomplete="off" value="${esc(mapQuery)}"></label>
+                            <label class="map-search">${icon('search')}<span class="sr-only" id="map-search-label">${mapSearchLabel(currentMapTab)}</span><input id="map-search" type="search" placeholder="${mapSearchPlaceholder(currentMapTab)}" autocomplete="off" value="${esc(mapQuery)}"></label>
                             <button type="button" class="icon-button" id="map-filter-toggle" aria-label="Фильтры" title="Фильтры" aria-expanded="false" aria-controls="map-filters">${icon('filter-list')}</button>
                         </div>
-                        <div class="side-filters" id="map-filters" hidden></div>
+                        <div class="side-filters" id="map-filters" role="group" hidden></div>
                         <div class="side-status"><div id="map-found" role="status"></div><button type="button" class="text-link" id="map-filter-reset" onclick="resetMap()" hidden>Сбросить</button></div>
                     </div>
                 </div>
@@ -296,7 +408,7 @@ narrowMap.addEventListener('change', () => {
 
 async function resetMap() {
     mapQuery = ''; mapQueries[currentMapTab] = '';
-    if (currentMapTab === 'places') mapPlaceType = ''; else mapSeason = '';
+    if (currentMapTab === 'places') mapPlaceType = ''; else mapRouteCategory = '';
     document.getElementById('map-search').value = '';
     clearActiveRoute();
     await loadMapSidebar();
@@ -348,6 +460,10 @@ async function renderRoutePage(id) {
     const first = points[0], last = points[points.length - 1];
     const { walking, sightseeing, total } = routeTimes(route);
     const shortWinterWalk = Number(route.id) === winterShortWalkId;
+    const outdoorWalk = Number(route.id) === posadRiverWalkId;
+    const timeNote = shortWinterWalk ? 'Около 20 минут в тепле и 20 минут на улице. Время примерное.'
+        : outdoorWalk ? 'Время включает остановки на улице. Для посещения музеев выделите дополнительное время.'
+        : total !== null ? 'Итог включает переходы и осмотр без дополнительных пауз.' : '';
 
     const stopsHtml = points.length ? points.map((point, index) => {
         const place = point.place || {};
@@ -393,12 +509,12 @@ async function renderRoutePage(id) {
                 <div class="facts">
                     <div><span class="value">${fmtKm(route.length_km)}</span><span class="label">Расстояние</span></div>
                     <div><span class="value">${formatEstimatedTime(walking)}</span><span class="label">Пешком</span></div>
-                    <div><span class="value">${fmtDuration(sightseeing)}</span><span class="label">${shortWinterWalk ? 'На остановках' : 'На осмотр'}</span></div>
+                    <div><span class="value">${fmtDuration(sightseeing)}</span><span class="label">${shortWinterWalk || outdoorWalk ? 'На остановках' : 'На осмотр'}</span></div>
                     <div><span class="value">${formatEstimatedTime(total)}</span><span class="label">Всего</span></div>
                     <div><span class="value">${points.length}</span><span class="label">Остановок</span></div>
                     <div><span class="value route-theme">${esc(route.category || route.season || '—')}</span><span class="label">Тема</span></div>
                 </div>
-                ${walking !== null ? `<p class="route-time-note">Пешее время оценено для темпа ${WALKING_SPEED_KMH} км/ч. ${shortWinterWalk ? 'Около 20 минут в тепле и 20 минут на улице. Время примерное.' : total !== null ? 'Итог включает переходы и осмотр без дополнительных пауз.' : ''}</p>` : ''}
+                ${walking !== null ? `<p class="route-time-note">Пешее время оценено для темпа ${WALKING_SPEED_KMH} км/ч. ${timeNote}</p>` : ''}
 
                 <div class="route-actions" role="group" aria-label="Начать прогулку">
                     <a class="button dark" href="${routeMapHash(route.id)}">${icon('map')} Маршрут на карте</a>
@@ -406,7 +522,7 @@ async function renderRoutePage(id) {
                     ${points.length ? `<button class="text-link" type="button" data-walk-card title="Скачать карточку прогулки">${icon('download')} Взять с собой</button>` : ''}
                 </div>
             </div>
-            ${media(route.name, 360, routeImage(route), photoSizes.hero, true)}
+            ${media(route.name, 360, '', photoSizes.hero, true, route)}
         </section>
 
         <div class="itinerary">
@@ -419,12 +535,37 @@ async function renderRoutePage(id) {
                 ${stopsHtml ? `<ol class="itinerary-list" role="list">${stopsHtml}</ol>` : '<p class="empty">В этом маршруте пока нет остановок.</p>'}
             </section>
         </div>
+        ${stops.length > 1 && stops.every(Boolean) ? renderRoutePostcard(route) : ''}
     </div>`;
     const cardButton = app.querySelector('[data-walk-card]');
     if (cardButton) cardButton.onclick = () => downloadWalkCard(route, cardButton);
+    const postcard = app.querySelector('.route-postcard');
+    if (postcard) mountRoutePostcard(postcard, route, stops);
 }
 
 // ---------- 5. СТРАНИЦА МЕСТА ----------
+function renderPlaceVisit(place, visit) {
+    const address = placeAddress(place);
+    const rows = [['Адрес', address || 'Адрес уточняется'], ...(visit?.details || [])];
+    return `<section class="place-visit" aria-labelledby="place-visit-title">
+        <h2 id="place-visit-title" tabindex="-1">Перед визитом</h2>
+        <dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+        <div class="place-visit-actions">
+            <a class="text-link" href="https://yandex.ru/maps/?text=${encodeURIComponent(place.name + ', ' + (address || 'Коломна'))}" target="_blank" rel="noopener">${icon('map-pin')} Яндекс Карты</a>
+            ${visit ? `<a class="text-link" href="${esc(visit.url)}" target="_blank" rel="noopener">${esc(visit.link)} ${icon('arrow-up-right')}</a>` : ''}
+        </div>
+        ${visit ? `<p class="place-visit-date">Проверено <time datetime="${esc(visit.checkedOn)}">${visit.checkedOn.split('-').reverse().join('.')}</time></p>` : ''}
+    </section>`;
+}
+
+function renderPlaceWalks(routes) {
+    if (!routes?.length) return '';
+    return `<details class="place-walks">
+        <summary><span>В каких прогулках есть это место</span>${icon('nav-arrow-down')}</summary>
+        <ul>${routes.map(route => `<li><a href="#route/${Number(route.id)}">${esc(route.name)}${icon('arrow-right')}</a></li>`).join('')}</ul>
+    </details>`;
+}
+
 async function renderPlacePage(id, modelOnly = false) {
     app.innerHTML = detailSkeleton('place');
     const version = pageVersion;
@@ -441,52 +582,70 @@ async function renderPlacePage(id, modelOnly = false) {
         return;
     }
 
-    const descriptionParts = placeDescription(place).split('</p>');
-    const firstParagraph = descriptionParts[0] ? descriptionParts[0].replace('<p>', '') : '';
-    const restOfText = descriptionParts.slice(1).join('</p>');
-    const hasStory = Boolean(restOfText.trim() || place.facts || place.image_2_url);
+    const visit = placeVisitNotes.get(Number(place.id));
+    const { lead, overview, history } = placeStory(place);
+    const hasStory = Boolean(overview || history || place.image_2_url);
+    const sections = [
+        ['place-visit-title', 'Визит'],
+        ...(place.model_3d ? [['place-model-title', '3D-модель']] : []),
+        ...(overview || place.image_2_url ? [['place-story-title', 'О месте']] : []),
+        ...(history ? [['place-history-title', 'История']] : [])
+    ];
+    const type = place.type_name || place.place_type;
+    const photo = placeImage(place);
 
     app.innerHTML = `<div class="wrap place-detail">
         <div class="breadcrumb"><a href="#map">Карта</a><span>/</span><span>${esc(place.name)}</span></div>
-        <section class="detail-hero">
-            <div>
-                <h1>${esc(place.name)}</h1>
-                ${place.type_name || place.place_type ? `<p class="detail-type">${esc(place.type_name || place.place_type)}</p>` : ''}
-                ${firstParagraph ? `<div class="lead rich-text">${firstParagraph}</div>` : ''}
-                <p class="field-label">Адрес</p><p class="field-value">${esc(place.address || 'Адрес уточняется')}</p>
-                <div class="actions">
-                    <a href="https://yandex.ru/maps/?text=${encodeURIComponent(place.name + ', ' + (place.address || 'Коломна'))}" target="_blank" rel="noopener" class="button">${icon('arrow-up-right')} Яндекс Карты</a>
-                    ${place.model_3d ? `<button class="text-link" type="button" data-model-jump>${icon('cube')} К 3D-модели</button>` : ''}
-                </div>
+        <header class="place-heading">
+            <h1>${esc(place.name)}</h1>
+            ${type ? `<p class="detail-type">${esc(type)}</p>` : ''}
+            ${sections.length > 1 ? `<nav class="place-jumps" aria-label="Разделы страницы">
+                ${sections.map(([id, label]) => `<button type="button" class="text-link" data-place-jump="${id}" aria-controls="${id}"${id === 'place-model-title' ? ' data-model-jump' : ''}>${label}</button>`).join('')}
+            </nav>` : ''}
+        </header>
+        <div class="place-opening${photo ? '' : ' place-opening-text'}">
+            ${photo ? `<figure class="place-cover">${media(place.name, 360, photo, photoSizes.hero, true)}</figure>` : ''}
+            <div class="place-summary">
+                ${lead ? `<div class="place-lead rich-text">${lead}</div>` : ''}
+                ${renderPlaceVisit(place, visit)}
+                ${renderPlaceWalks(place.routes)}
             </div>
-            ${media(place.name, 360, placeImage(place), photoSizes.hero, true)}
-        </section>
-        ${hasStory || place.model_3d ? `<div class="place-body">
-            ${hasStory ? `<section class="place-article" aria-labelledby="place-story-title">
-                <h2 id="place-story-title">О месте</h2>
-                ${place.image_2_url ? `<div class="place-photo">${media(place.name + ' — другой ракурс', 340, place.image_2_url, photoSizes.story)}</div>` : ''}
-                ${restOfText.trim() ? `<div class="rich-text">${restOfText}</div>` : ''}
-                ${place.facts ? `<div class="rich-text place-story">${placeFacts(place.facts)}</div>` : ''}
-            </section>` : ''}
+        </div>
+        ${hasStory || place.model_3d ? `<div class="place-reading">
             ${place.model_3d ? `<section id="place-model-section" aria-labelledby="place-model-title">
                 <div class="inline-model-head"><div><h2 id="place-model-title" tabindex="-1">3D-модель</h2>
                     ${place.model_label && place.model_label !== place.name ? `<p>${esc(place.model_label)}</p>` : ''}</div>
                     <button class="icon-button model-enlarge" type="button" data-model-dialog-link title="На весь экран" aria-label="Открыть 3D на весь экран">${icon('expand')}</button></div>
-                ${modelBlock(place, 248, true)}
+                ${modelBlock(place, 290, true)}
             </section>` : ''}
+            ${hasStory ? `<article class="place-article" aria-label="О достопримечательности">
+                ${overview || place.image_2_url ? `<section class="place-chapter" aria-labelledby="place-story-title">
+                    <h2 id="place-story-title" tabindex="-1">О месте</h2>
+                    ${overview ? `<div class="rich-text">${overview}</div>` : ''}
+                    ${place.image_2_url ? `<figure class="place-photo">${media(place.name + ' — другой ракурс', 340, place.image_2_url, photoSizes.story)}</figure>` : ''}
+                </section>` : ''}
+                ${history ? `<section class="place-chapter" aria-labelledby="place-history-title">
+                    <h2 id="place-history-title" tabindex="-1">История</h2>
+                    <div class="rich-text">${history}</div>
+                </section>` : ''}
+            </article>` : ''}
         </div>` : ''}
         <section class="place-end"><h2>Место на карте</h2>
             <a class="text-link" href="#map" onclick="pendingPlaceId=${Number(place.id)};selectMapTab('places')">${icon('map')} Показать место</a>
         </section>
     </div>`;
+    app.querySelector('.place-jumps')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-place-jump]');
+        if (!button) return;
+        const heading = document.getElementById(button.dataset.placeJump);
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+    });
+
     if (!place.model_3d) return;
     const section = document.getElementById('place-model-section');
     const widget = section.querySelector('.model-widget');
     const expand = section.querySelector('[data-model-dialog-link]');
-    document.querySelector('[data-model-jump]').onclick = () => {
-        document.getElementById('place-model-title').focus({ preventScroll: true });
-        section.scrollIntoView({ block: 'center' });
-    };
     expand.onclick = () => openPlaceModelDialog(place, expand, widget);
     if (modelOnly) openPlaceModelDialog(place, null, widget);
     else watchInlineModel(widget);
@@ -582,13 +741,30 @@ function selectMapTab(tab) {
     mapQuery = mapQueries[tab];
 }
 
+function mapSearchLabel(tab) {
+    return tab === 'places' ? 'Поиск мест по названию, типу или улице' : 'Поиск маршрутов по названию';
+}
+
+function mapSearchPlaceholder(tab) {
+    return tab === 'places' ? 'Название, тип или улица' : 'Название маршрута';
+}
+
+function focusMapPlaceSearch() {
+    setMapView(narrowMap.matches ? 'list' : 'split');
+    if (currentMapTab !== 'places' || activeRouteId) switchMapTab('places');
+    document.getElementById('map-search').focus();
+}
+
 window.switchMapTab = function (tab) {
     selectMapTab(tab);
-    document.getElementById('map-search').value = mapQuery;
+    const search = document.getElementById('map-search');
+    search.value = mapQuery;
+    search.placeholder = mapSearchPlaceholder(tab);
+    document.getElementById('map-search-label').textContent = mapSearchLabel(tab);
     document.querySelectorAll('[data-map-tab]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.mapTab === tab)));
-    setMapFiltersOpen(Boolean(tab === 'places' ? mapPlaceType : mapSeason));
+    setMapFiltersOpen(Boolean(tab === 'places' ? mapPlaceType : mapRouteCategory));
     clearActiveRoute();
-    drawAllPlacesOnMap(mapPlaces, false);
+    if (tab === 'routes') drawAllPlacesOnMap(mapPlaces, false);
     loadMapSidebar();
 };
 
@@ -609,6 +785,7 @@ function hotelIcon(label) {
 }
 
 function popupHtml(place, number) {
+    const address = placeAddress(place);
     const name = esc(place.name);
     const photo = placeImage(place);
     const type = place.type_name || place.place_type;
@@ -617,7 +794,7 @@ function popupHtml(place, number) {
         <div class="popup-copy">
             <div class="popup-heading">${number ? `<span class="stop-index" aria-label="Остановка ${number}">${number}</span>` : ''}
                 <h2 class="popup-title">${name}</h2></div>
-            ${type || place.address ? `<p class="popup-address">${[type, place.address].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+            ${type || address ? `<p class="popup-address">${[type, address].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
         </div>
         <div class="popup-actions">
             <a class="button dark" href="#place/${place.id}" data-map-place-link>О месте</a>
@@ -657,6 +834,7 @@ async function initMap(selection, camera, returningFromPlace) {
     // A delayed zoom update can move a marker back into a cluster while its popup opens.
     const map = L.map('map', { zoomControl: false, scrollWheelZoom: true, zoomAnimation: false }).setView([55.104, 38.765], 15);
     mapInstance = map;
+    mapPlacesRequest = undefined;
     const initialRequest = routeRequest;
     map.on('moveend', () => { if (map === mapInstance && activeRouteId) saveMapLocation(); });
     const notice = document.getElementById('map-tile-error');
@@ -694,11 +872,22 @@ async function initMap(selection, camera, returningFromPlace) {
     }
 }
 
+function fetchMapPlaces() {
+    if (!mapPlacesRequest) {
+        const request = fetchPlaces().catch(error => {
+            if (request === mapPlacesRequest) mapPlacesRequest = undefined;
+            throw error;
+        });
+        mapPlacesRequest = request;
+    }
+    return mapPlacesRequest;
+}
+
 async function loadMapPlaces(map) {
     const notice = document.getElementById('map-data-error');
     notice.hidden = true;
     try {
-        const places = await fetchPlaces();
+        const places = await fetchMapPlaces();
         if (map !== mapInstance) return;
         mapPlaces = places;
         const slug = new URLSearchParams(location.search).get('hotel');
@@ -811,11 +1000,8 @@ const walkCache = new Map();
 let knownWalks;
 function cachedWalks() {
     if (!knownWalks) {
-        knownWalks = Promise.all(['guide.json', 'walks.json'].map(async file => {
-            const response = await fetch('data/' + file);
-            if (!response.ok) throw Error('Нет локальных маршрутов');
-            return response.json();
-        })).then(([snapshot, paths]) => new Map(snapshot.routes.flatMap(route => {
+        const snapshot = STATIC_PREVIEW ? fetchSiteSnapshot() : getJson('data/guide.json');
+        knownWalks = Promise.all([snapshot, getJson('data/walks.json')]).then(([data, paths]) => new Map(data.routes.flatMap(route => {
             const points = route.points.map(coordinates);
             return paths[route.id]?.length && points.every(Boolean)
                 ? [[points.map(pair => pair.join(',')).join(';'), paths[route.id]]] : [];
@@ -857,7 +1043,7 @@ function renderSelectedRoute(detail) {
     document.getElementById('map-browse').hidden = true;
     list.innerHTML = `<article class="map-route-index">
         <button class="text-link map-back" type="button" onclick="backToMapResults()">${icon('arrow-right')} Все маршруты</button>
-        ${media('', 132, routeImage(detail), photoSizes.mapRoute)}
+        ${media('', 132, '', photoSizes.mapRoute, false, detail)}
         <h2>${esc(detail.name)}</h2>
         <p class="map-index-meta">${meta}</p>
         <div class="map-index-actions"><a class="text-link" href="#route/${detail.id}">О маршруте</a>
@@ -995,6 +1181,11 @@ function setMapFiltersOpen(open) {
     document.getElementById('map-filter-toggle').setAttribute('aria-expanded', String(open));
 }
 
+function mapSearchWords(text) {
+    const words = text.normalize('NFC').toLocaleLowerCase('ru').replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu) || [];
+    return words.map(word => word === 'ул' ? 'улица' : word);
+}
+
 async function loadMapSidebar() {
     const listContainer = document.getElementById('map-sidebar-list');
     if (!listContainer) return;
@@ -1005,7 +1196,7 @@ async function loadMapSidebar() {
     const found = document.getElementById('map-found');
     const reset = document.getElementById('map-filter-reset');
     const isPlaces = currentMapTab === 'places';
-    let selected = isPlaces ? mapPlaceType : mapSeason;
+    let selected = isPlaces ? mapPlaceType : mapRouteCategory;
     document.getElementById('map-browse').hidden = false;
     if (selected) setMapFiltersOpen(true);
     toggle.onclick = () => setMapFiltersOpen(filters.hidden);
@@ -1013,11 +1204,12 @@ async function loadMapSidebar() {
     found.textContent = '';
     reset.hidden = true;
     filters.replaceChildren();
+    filters.setAttribute('aria-label', isPlaces ? 'Типы мест' : 'Категории маршрутов');
     toggle.classList.toggle('has-filter', Boolean(selected));
     listContainer.innerHTML = mapListSkeleton(isPlaces);
     let items;
     try {
-        items = isPlaces ? await fetchPlaces() : await fetchRoutes();
+        items = isPlaces ? await fetchMapPlaces() : await fetchRoutes();
     } catch (error) {
         if (listContainer.isConnected && request === sidebarRequest) loadError(listContainer, loadMapSidebar, error);
         return;
@@ -1025,40 +1217,59 @@ async function loadMapSidebar() {
     if (!listContainer.isConnected || request !== sidebarRequest || activeRouteDetail) return;
 
     const keyOf = item => isPlaces ? (item.type_name || item.place_type) : (item.category || item.season);
+    const searchable = items.map(item => ({
+        item,
+        text: mapSearchWords(isPlaces ? [item.name, keyOf(item), placeAddress(item)].join(' ') : item.name).join(' ')
+    }));
     const options = uniq(items.map(keyOf));
     filters.innerHTML = [['', 'Все'], ...options.map(option => [option, option])]
         .map(([value, label]) => `<button type="button" class="chip" aria-pressed="${selected === value}" data-v="${esc(value)}">${esc(label)}</button>`).join('');
 
     const draw = () => {
-        const query = mapQuery.trim().toLocaleLowerCase('ru');
-        const list = items.filter(item => (!selected || keyOf(item) === selected) && (!query || item.name.toLocaleLowerCase('ru').includes(query)));
+        const words = mapSearchWords(mapQuery);
+        const matches = searchable.filter(entry => words.every(word => entry.text.includes(word))).map(entry => entry.item);
+        const list = selected ? matches.filter(item => keyOf(item) === selected) : matches;
         found.textContent = isPlaces ? `Мест: ${list.length}` : `Маршрутов: ${list.length}`;
-        reset.hidden = !query && !selected;
+        reset.hidden = !mapQuery.trim() && !selected;
         toggle.classList.toggle('has-filter', Boolean(selected));
         filters.querySelectorAll('.chip').forEach(button => button.setAttribute('aria-pressed', String(selected === button.dataset.v)));
         if (isPlaces) drawAllPlacesOnMap(list, false);
         listContainer.innerHTML = list.length ? list.map(item => {
             const id = Number(item.id);
             return `<article class="side-card" ${isPlaces ? 'data-place' : 'data-route'}="${id}">
-                ${media('', 76, isPlaces ? placeImage(item) : routeImage(item), photoSizes.mapList)}
+                ${media('', 76, isPlaces ? placeImage(item) : '', photoSizes.mapList, false, isPlaces ? null : item)}
                 <div><h3><a href="#${isPlaces ? 'place' : 'route'}/${id}">${esc(item.name)}</a></h3>
-                    <p>${isPlaces ? esc(keyOf(item) || 'Место') : mapRouteMeta(item)}</p>
+                    <p>${isPlaces ? [keyOf(item) || 'Место', placeAddress(item)].filter(Boolean).map(esc).join(' · ') : mapRouteMeta(item)}</p>
                     <div class="side-actions">
                         <button class="map-locate" type="button" data-locate="${id}" ${isPlaces && !coordinates(item) ? 'disabled' : ''}>${icon('map-pin')} На карте<span class="sr-only"> — ${esc(item.name)}</span></button>
                         ${isPlaces && item.model_3d ? `<a class="model-badge" href="#place/${id}/3d" data-map-model="${id}">${icon('cube')} 3D<span class="sr-only"> — ${esc(item.name)}</span></a>` : ''}
                     </div></div></article>`;
-        }).join('') : '<p class="empty">Ничего не найдено. Измените запрос или фильтр.</p>';
+        }).join('') : `<div class="map-search-empty">
+            <p class="empty">${selected && matches.length
+                ? (isPlaces ? 'Совпадения есть среди мест другого типа.' : 'Совпадения есть в других категориях.')
+                : words.length ? (isPlaces ? 'Ничего не найдено. Попробуйте другое название, тип или улицу.'
+                    : 'Маршруты не найдены. Попробуйте другое название.')
+                    : (isPlaces ? 'Места не найдены.' : 'Маршруты не найдены.')}</p>
+            ${selected && matches.length ? `<button type="button" class="button" data-map-remove-filter>Снять фильтр «${esc(selected)}»</button>` : ''}
+        </div>`;
         listContainer.scrollTop = 0;
+        const removeFilter = listContainer.querySelector('[data-map-remove-filter]');
+        if (removeFilter) removeFilter.onclick = () => {
+            applyFilter('');
+            listContainer.querySelector('.side-card h3 a')?.focus();
+        };
         listContainer.querySelectorAll('[data-locate]').forEach(button => button.onclick = () => {
             const item = list.find(entry => String(entry.id) === button.dataset.locate);
             if (isPlaces) locatePlace(item); else showRouteOnMap(item.id);
         });
     };
-    filters.querySelectorAll('.chip').forEach(button => button.onclick = () => {
-        selected = button.dataset.v;
-        if (isPlaces) mapPlaceType = selected; else mapSeason = selected;
+    function applyFilter(value) {
+        selected = value;
+        if (isPlaces) mapPlaceType = selected; else mapRouteCategory = selected;
         draw();
-    });
+    }
+
+    filters.querySelectorAll('.chip').forEach(button => button.onclick = () => applyFilter(button.dataset.v));
     search.oninput = event => { mapQuery = event.target.value; draw(); };
     draw();
 }
